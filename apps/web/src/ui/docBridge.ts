@@ -25,10 +25,12 @@
  */
 
 import type { JSONContent } from '@tiptap/react';
+import { escapeCell, tableCells } from './markdownTable';
 
 /** Docs containing these dialect-only constructs skip the rich editor (v1). */
 export function docHasSpecialSyntax(text: string): boolean {
-  if (/^```(?:map|widget)\s*$/m.test(text)) return true; // live fence blocks
+  if (/^\s*(?:```|~~~)/m.test(text)) return true; // preserve fenced source as written
+  if (/!\[[^\]]*\]\(/.test(text)) return true;
   if (/\[p{1,2}\.\s*[\d\s,&–-]+\]/.test(text)) return true; // page citations
   return false;
 }
@@ -52,13 +54,6 @@ function startsBlock(line: string): boolean {
     (t.startsWith('|') && t.length > 1) || // table row
     line.startsWith('- ') // bullet / task list
   );
-}
-
-function tableCells(line: string): string[] {
-  const cells = line.trim().split('|');
-  if (cells[0]?.trim() === '') cells.shift();
-  if (cells[cells.length - 1]?.trim() === '') cells.pop();
-  return cells.map((c) => c.trim());
 }
 
 export function mdToDoc(text: string): JSONContent {
@@ -248,7 +243,7 @@ function serializeTable(node: JSONContent): string {
   const rows = (node.content ?? []).map((row) =>
     (row.content ?? []).map((cell) => ({
       header: cell.type === 'tableHeader',
-      text: serializeInline(cell.content?.[0]?.content).replace(/\|/g, '\\|'),
+      text: escapeCell((cell.content ?? []).map((part) => serializeInline(part.content)).join(' ↵ ')),
     })),
   );
   if (rows.length === 0) return '';

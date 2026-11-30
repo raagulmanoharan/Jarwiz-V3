@@ -1,0 +1,83 @@
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { recentTeamRuns, teamNames, type ActiveTeamRun, type Conversation, type TeamEvent, type TeamRun } from '@jarwiz/shared';
+import { getBoards, subscribeBoards, type Board } from '../boards/boardStore';
+import { readConversation } from '../boards/conversationStore';
+import { getLocalTeamRun } from '../boards/localTeamRuns';
+import { getDirectory, openBoard, subscribeDirectory, workspaceFor } from '../boards/workspaces';
+import { boardRequest, boardUrl } from '../lib/boardApi';
+
+type BoardRuns = { name: string; runs: TeamRun[] };
+
+const eventLabels: Record<TeamEvent['kind'], string> = {
+  planning: 'Planning',
+  assigned: 'Assigned',
+  working: 'Working',
+  completed: 'Finished',
+  failed: 'Couldn’t finish',
+  reviewing: 'Reviewing handoffs',
+  decision: 'Decision',
+};
+const runLabels: Record<TeamRun['status'], string> = {
+  running: 'In progress',
+  completed: 'Completed',
+  failed: 'Needs retry',
+};
+
+export function WorkspaceChannel({ board, state, active }: { board: Board; state: Conversation; active?: ActiveTeamRun }) {
+  const boards = useSyncExternalStore(subscribeBoards, getBoards);
+  const directory = useSyncExternalStore(subscribeDirectory, getDirectory);
+  const workspace = workspaceFor(board.id, directory);
+  const sources = useMemo(() => boards.filter(({ id }) =>
+    id !== board.id && workspaceFor(id, directory) === workspace
+  ).map(({ id, name }) => ({ id, name, room: directory.shared[id]?.room })), [boards, board.id, directory, workspace]);
+  const [otherBoards, setOtherBoards] = useState(new Map<string, BoardRuns>());
+
+  useEffect(() => {
+    if (!sources.length) return;
+    const lifetime = new AbortController();
+    let timer: number;
+    async function refresh() {
+      const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(5000)]);
+      const updates = await Promise.allSettled(sources.map(async ({ id, name, room }): Promise<[string, BoardRuns]> => [
+        id, room ? await boardRequest<BoardRuns>(boardUrl(room, '/team-activity'), undefined, signal)
+          : { name, runs: recentTeamRuns(await readConversation(id), getLocalTeamRun(id)) },
+      ]));
+      if (lifetime.signal.aborted) return;
+      const next = new Map<string, BoardRuns>();
+      for (const update of updates) if (update.status === 'fulfilled') next.set(...update.value);
+      setOtherBoards(next);
+      timer = window.setTimeout(() => void refresh(), 4000);
+    }
+    void refresh();
+    return () => { lifetime.abort(); clearTimeout(timer); };
+  }, [sources]);
+
+  const runs = [
+    ...recentTeamRuns(state, active).map((run) => ({ boardId: board.id, name: board.name, run })),
+    ...sources.flatMap(({ id }) => {
+      const other = otherBoards.get(id);
+      return other ? other.runs.map((run) => ({ boardId: id, name: other.name, run })) : [];
+    }),
+  ].sort((a, b) => b.run.at.localeCompare(a.run.at)).slice(0, 24);
+
+  return <div className="jz-workspace-channel">
+    {runs.length === 0 && <p className="jz-channel-empty">Ask @Jarwiz in a board chat. Team assignments and decisions will appear here.</p>}
+    {runs.map(({ boardId, name, run }) => <article className="jz-team-run" key={boardId + ':' + run.promptId} aria-label={run.request}>
+      <header className="jz-team-run-head">
+        {boardId === board.id ? <strong>{name}</strong>
+          : <button className="jz-quiet" type="button" title="Open board" onClick={() => openBoard(boardId)}>{name}</button>}
+        <span data-status={run.status}>{runLabels[run.status]}</span>
+      </header>
+      <p className="jz-team-request" title={run.request}>{run.request}</p>
+      <ol className="jz-team-events">
+        {run.events.map((event, index) => <li key={index} data-kind={event.kind}>
+          <span className="jz-team-dot" aria-hidden />
+          <div>
+            <div className="jz-team-event-byline"><strong>{teamNames[event.actor]}</strong> <span>{eventLabels[event.kind]}</span></div>
+            {event.detail && <p>{event.detail}</p>}
+          </div>
+        </li>)}
+      </ol>
+    </article>)}
+  </div>;
+}

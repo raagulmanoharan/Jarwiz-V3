@@ -2,7 +2,7 @@
   "name": "jarwiz",
   "private": true,
   "version": "0.0.0",
-  "description": "Jarwiz — an infinite canvas where AI is your collaborator, not a chatbot in a sidebar.",
+  "description": "Jarwiz — a shared canvas for thinking and building together",
   "license": "MIT",
   "author": "Raagul Manoharan",
   "homepage": "https://raagulmanoharan.github.io/Jarwiz-V3/",
@@ -17,12 +17,19 @@
   "scripts": {
     "dev": "concurrently -n web,server -c blue,green \"npm run dev --workspace apps/web\" \"npm run dev --workspace apps/server\"",
     "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "start": "npm run start --workspace apps/server",
+    "test": "node --import tsx --test scripts/*.test.mjs",
+    "test:prompt": "node --import tsx --test scripts/manager-prompt.test.mjs",
+    "test:e2e": "node scripts/eval-lean.mjs",
+    "test:migration": "node scripts/eval-lean-migration.mjs"
   },
   "devDependencies": {
-    "concurrently": "^9.2.0"
+    "concurrently": "^9.2.0",
+    "playwright": "^1.65.1",
+    "tsx": "^4.20.0"
   },
   "engines": {
-    "node": ">=20.12.0"
+    "node": ">=22.13.0"
   }
 }

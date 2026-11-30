@@ -3,8 +3,9 @@ import { defineConfig } from 'vite';
 
 const apiProxy = {
   '/api': {
-    target: 'http://localhost:3001',
-    changeOrigin: true,
+    target: 'http://localhost:' + (process.env.JARWIZ_API_PORT ?? '3001'),
+    changeOrigin: false,
+    ws: true,
   },
 };
 

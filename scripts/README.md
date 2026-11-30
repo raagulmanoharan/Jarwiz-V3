@@ -1,17 +1,5 @@
-# scripts
+# Jarwiz checks
 
-## verify-m1.mjs
+npm test verifies conversation idempotency and thread revision behavior. npm run test:e2e exercises the canvas, chat, proposals, comments, and invited collaboration in Chromium. npm run test:migration checks a legacy IndexedDB fixture, backup import, and desktop navigation.
 
-Headless end-to-end check of the Milestone 1 golden path against a running
-dev server (`npm run dev`). Drives the real browser:
-
-drop a YouTube link → "Summarize this?" offer appears → tap → the Summarizer's
-cursor walks over, the dock shows live status, a summary card streams in word
-by word, and an amber provenance edge binds it to the source.
-
-Runs in mock mode (no `ANTHROPIC_API_KEY` needed). Uses the Playwright +
-Chromium already present in the environment:
-
-```sh
-node scripts/verify-m1.mjs
-```
+Run the browser suites against a development server with JARWIZ_CHAT_DEMO=1. Follow the [quickstart](../README.md) to choose Chromium and a scratch board storage directory.

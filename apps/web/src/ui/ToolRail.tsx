@@ -1,170 +1,61 @@
-/**
- * Tool rail — Flora-style vertical nav column on the left edge.
- * Icons from lucide-react (consistent stroke weight, same family throughout).
- *
- * Select → Pan → Text → Sticky → Prototype → Machines → Upload → Search → Help
- */
-
-import { createShapeId, stopEventPropagation, useEditor, useValue } from 'tldraw';
-import { MousePointer2, Hand, Type, StickyNote, AppWindow, Upload, HelpCircle } from 'lucide-react';
-import { DOC_CARD_SIZE, NOTE_CARD_SIZE, NOTE_PAPER, PROTOTYPE_PROMPT_SIZE, type DocCardShape, type NoteCardShape, type PrototypeCardShape } from '../shapes';
-import { toggleHelp } from './help';
-import { MachinesRail } from './MachinesPalette';
-import { BoardSearchRail } from './BoardSearch';
-import { useSyncExternalStore } from 'react';
-import { isOnboarding, subscribeOnboarding } from '../ask/onboardingStore';
+import { createShapeId, useValue, type Editor, type TLShapeId } from 'tldraw';
+import { Code2, Hand, MousePointer2, Type } from 'lucide-react';
+import type { CardContent, LeanCardType } from '@jarwiz/shared';
+import { CODE_CARD_SIZE, DOC_CARD_SIZE, type CodeCardShape, type DocCardShape } from '../shapes/leanCards';
 import { bringIntoView } from './bringIntoView';
 
-/** Open a native file picker and hand the chosen PDFs to the same ingestion
- *  path a drag-and-drop takes (registerIngestion's 'files' handler). */
-function pickAndIngestPdfs(editor: ReturnType<typeof useEditor>) {
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = 'application/pdf';
-  input.multiple = true;
-  input.onchange = () => {
-    const files = Array.from(input.files ?? []);
-    if (!files.length) return;
-    const vp = editor.getViewportPageBounds();
-    editor.putExternalContent({ type: 'files', files, point: { x: vp.midX, y: vp.midY } });
-  };
-  input.click();
-}
-
-const ICON_SIZE = 18;
-const ICON_PROPS = { size: ICON_SIZE, strokeWidth: 1.7 };
-
-/** Viewport-centred position nudged down-right until it doesn't overlap
- *  anything (max 20 attempts) — shared by the doc and sticky spawners. */
-function findFreeSpot(editor: ReturnType<typeof useEditor>, w: number, h: number) {
-  const vp = editor.getViewportPageBounds();
-  const GAP = 24;
-  let x = vp.midX - w / 2;
-  let y = vp.midY - h / 2;
-  const allShapes = editor.getCurrentPageShapes();
-  const isOverlapping = (cx: number, cy: number) =>
-    allShapes.some((s) => {
-      const b = editor.getShapePageBounds(s.id);
-      if (!b) return false;
-      return (
-        cx < b.maxX + GAP && cx + w > b.minX - GAP &&
-        cy < b.maxY + GAP && cy + h > b.minY - GAP
-      );
-    });
-  const step = Math.max(w, h) + GAP;
-  for (let i = 0; i < 20 && isOverlapping(x, y); i++) {
-    x += step * 0.5;
-    y += step * 0.35;
+export function findFreeSpot(editor: Editor, w: number, h: number) {
+  const view = editor.getViewportPageBounds();
+  const gap = 32;
+  const center = { x: view.midX - w / 2, y: view.midY - h / 2 };
+  const boxes = editor.getCurrentPageShapes().map((shape) => editor.getShapePageBounds(shape.id)).filter((box) => !!box);
+  const free = ({ x, y }: typeof center) =>
+    !boxes.some((b) => x < b.maxX + gap && x + w > b.minX - gap && y < b.maxY + gap && y + h > b.minY - gap);
+  if (free(center)) return center;
+  const candidates = [
+    { x: center.x, y: view.minY + 65 },
+    { x: center.x, y: view.maxY - h - gap },
+    { x: view.minX + gap, y: center.y },
+    { x: view.maxX - w - gap, y: center.y },
+  ];
+  const visible = candidates.find((point) => free(point) && point.y >= view.minY && point.x >= view.minX);
+  if (visible) return visible;
+  let y = center.y;
+  for (const box of boxes.sort((a, b) => a.minY - b.minY)) {
+    if (center.x < box.maxX + gap && center.x + w > box.minX - gap &&
+      y < box.maxY + gap && y + h > box.minY - gap) y = box.maxY + gap;
   }
-  return { x, y };
+  return { x: center.x, y };
 }
 
-function focusNewShape(editor: ReturnType<typeof useEditor>, id: ReturnType<typeof createShapeId>) {
-  editor.select(id);
-  editor.setEditingShape(id);
-  editor.setCurrentTool('select');
+export function createCard(editor: Editor, type: LeanCardType, content?: CardContent, options?: { id?: TLShapeId; x: number; y: number }) {
+  const dimension = type === 'doc-card' ? DOC_CARD_SIZE : CODE_CARD_SIZE;
+  const position = options ?? findFreeSpot(editor, dimension.w, dimension.h);
+  const id = options?.id ?? createShapeId();
+  editor.markHistoryStoppingPoint('create card');
+  const body = { ...dimension, title: content?.title ?? '', text: content?.text ?? '' };
+  if (type === 'doc-card') {
+    editor.createShape<DocCardShape>({ id, type, x: position.x, y: position.y, props: { ...body, sourcePdfId: '' } });
+  } else {
+    editor.createShape<CodeCardShape>({ id, type, x: position.x, y: position.y, props: { ...body, language: content?.language ?? '' } });
+  }
+  editor.setCurrentTool('select').select(id);
   bringIntoView(editor, id);
+  if (!content) editor.setEditingShape(id);
+  return id;
 }
 
-function spawnDocCard(editor: ReturnType<typeof useEditor>) {
-  const { w, h } = DOC_CARD_SIZE;
-  const { x, y } = findFreeSpot(editor, w, h);
-  const id = createShapeId();
-  editor.createShape<DocCardShape>({
-    id,
-    type: 'doc-card',
-    x,
-    y,
-    props: { w, h, text: '', title: '', sourcePdfId: '' },
-  });
-  focusNewShape(editor, id);
-}
-
-/** Drop a Prototype card, open for its prompt — the user types what UI to build
- *  ("a timer app") and the card generates a live, self-contained UI in place. */
-function spawnPrototypeCard(editor: ReturnType<typeof useEditor>) {
-  const { w, h } = PROTOTYPE_PROMPT_SIZE;
-  const { x, y } = findFreeSpot(editor, w, h);
-  const id = createShapeId();
-  editor.createShape<PrototypeCardShape>({
-    id,
-    type: 'prototype-card',
-    x,
-    y,
-    props: { w, h, html: '', title: '', prompt: '', status: 'idle' },
-  });
-  focusNewShape(editor, id);
-}
-
-/** One sticky, open for typing — stickies are the USER's annotation medium
- *  (owner decision 2026-07-05), so they need a first-class creator; until now
- *  they only appeared in AI-generated batches. */
-function spawnStickyNote(editor: ReturnType<typeof useEditor>) {
-  const { w, h } = NOTE_CARD_SIZE;
-  const { x, y } = findFreeSpot(editor, w, h);
-  const id = createShapeId();
-  editor.createShape<NoteCardShape>({
-    id,
-    type: 'note-card',
-    x,
-    y,
-    props: { w, h, text: '', color: NOTE_PAPER },
-  });
-  focusNewShape(editor, id);
-}
-
-export function ToolRail() {
-  const editor = useEditor();
-  const toolId = useValue('rail-tool', () => editor.getCurrentToolId(), [editor]);
-  // During intent-first onboarding the rail steps off-screen, then slides back
-  // in as the board opens (onboardingStore, driven by the PromptBar).
-  const onboarding = useSyncExternalStore(subscribeOnboarding, isOnboarding, isOnboarding);
-
-  return (
-    <div className={`jz-rail${onboarding ? ' jz-rail--away' : ''}`} onPointerDown={stopEventPropagation}>
-      <RailTool label="Select (V)" active={toolId === 'select'} onClick={() => editor.setCurrentTool('select')}>
-        <MousePointer2 {...ICON_PROPS} />
-      </RailTool>
-      <RailTool label="Pan (H)" active={toolId === 'hand'} onClick={() => editor.setCurrentTool('hand')}>
-        <Hand {...ICON_PROPS} />
-      </RailTool>
-      <RailTool label="Text card" active={false} onClick={() => spawnDocCard(editor)}>
-        <Type {...ICON_PROPS} />
-      </RailTool>
-      <RailTool label="Sticky note" active={false} onClick={() => spawnStickyNote(editor)}>
-        <StickyNote {...ICON_PROPS} />
-      </RailTool>
-      {/* The geo Shape tool is gone (owner call 2026-07-10): it armed a
-          draw-a-shape mode that read as "nothing happened", and raw geo
-          primitives sit outside the card design system anyway. The Arrow and
-          Boards buttons followed (owner call 2026-07-11) — arrows stay on the
-          A shortcut and in generated diagrams; the Boards panel opens from
-          the topbar's workspace name. */}
-      <RailTool label="Prototype a UI" active={false} onClick={() => spawnPrototypeCard(editor)}>
-        <AppWindow {...ICON_PROPS} />
-      </RailTool>
-      <MachinesRail />
-      <RailTool label="Upload a PDF" active={false} onClick={() => pickAndIngestPdfs(editor)}>
-        <Upload {...ICON_PROPS} />
-      </RailTool>
-      <BoardSearchRail />
-      <div className="jz-rail-spacer" aria-hidden />
-      <RailTool label="Help" active={false} onClick={toggleHelp}>
-        <HelpCircle {...ICON_PROPS} />
-      </RailTool>
-    </div>
-  );
-}
-
-function RailTool({ children, label, active, onClick }: { children: React.ReactNode; label: string; active: boolean; onClick: () => void }) {
-  return (
-    <button
-      className={`jz-rail-tool${active ? ' jz-rail-tool--active' : ''}`}
-      title={label}
-      aria-label={label}
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  );
+export function ToolRail({ editor, readonly }: { editor: Editor; readonly: boolean }) {
+  const tool = useValue('current tool', () => editor.getCurrentToolId(), [editor]);
+  return <div className="jz-lean-tools" role="group" aria-label="Canvas tools">
+    <button className="jz-tool" type="button" aria-pressed={tool === 'select'} aria-label="Select" title="Select (V)"
+      onClick={() => editor.setCurrentTool('select').focus()}><MousePointer2 size={17} /></button>
+    <button className="jz-tool" type="button" aria-pressed={tool === 'hand'} aria-label="Pan" title="Pan (H)"
+      onClick={() => editor.setCurrentTool('hand').focus()}><Hand size={17} /></button>
+    <span className="jz-tool-divider" />
+    <button className="jz-tool jz-tool-label" type="button" aria-label="Text card" disabled={readonly}
+      onClick={() => createCard(editor, 'doc-card')}><Type size={17} />Text</button>
+    <button className="jz-tool jz-tool-label" type="button" aria-label="Code card" disabled={readonly}
+      onClick={() => createCard(editor, 'code-card')}><Code2 size={17} />Code</button>
+  </div>;
 }

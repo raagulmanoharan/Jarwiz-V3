@@ -15,7 +15,6 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import Link from '@tiptap/extension-link';
-import Image from '@tiptap/extension-image';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import Table from '@tiptap/extension-table';
@@ -24,11 +23,12 @@ import TableHeader from '@tiptap/extension-table-header';
 import TableCell from '@tiptap/extension-table-cell';
 import { stopEventPropagation } from 'tldraw';
 import { mdToDoc, docToMd } from './docBridge';
-import { setActiveRichEditor } from './richDocRegistry';
+import { runRichFormat, setActiveRichEditor } from './richDocRegistry';
 
 interface RichDocEditorProps {
   /** The doc's markdown at mount — the editor is uncontrolled thereafter. */
   initialMarkdown: string;
+  formats?: readonly (readonly [string, string])[];
   /** Fires on every edit with the re-serialized markdown (dialect-faithful). */
   onChange: (markdown: string) => void;
   /** Escape / done — the card exits edit mode. */
@@ -39,7 +39,7 @@ interface RichDocEditorProps {
   className?: string;
 }
 
-export function RichDocEditor({ initialMarkdown, onChange, onExit, onHeight, className }: RichDocEditorProps) {
+export function RichDocEditor({ initialMarkdown, onChange, onExit, onHeight, className, formats }: RichDocEditorProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const editor = useEditor({
     extensions: [
@@ -51,7 +51,6 @@ export function RichDocEditor({ initialMarkdown, onChange, onExit, onHeight, cla
       StarterKit.configure({ heading: { levels: [1, 2, 3] }, orderedList: false }),
       Underline,
       Link.configure({ openOnClick: false, autolink: true }),
-      Image,
       TaskList,
       TaskItem.configure({ nested: false }),
       Table.configure({ resizable: false }),
@@ -61,6 +60,18 @@ export function RichDocEditor({ initialMarkdown, onChange, onExit, onHeight, cla
     ],
     content: mdToDoc(initialMarkdown),
     autofocus: 'end',
+    editorProps: {
+      handlePaste: (view, event) => {
+        const pasted = event.clipboardData?.getData('text/plain');
+        if (pasted === undefined) return false;
+        const lines = pasted.split(/\r?\n/);
+        const { schema } = view.state;
+        const nodes = lines.map((line) => schema.nodes.paragraph!.create(null, line ? schema.text(line) : undefined));
+        event.preventDefault();
+        editor?.commands.insertContent(nodes.map((node) => node.toJSON()));
+        return true;
+      },
+    },
     onUpdate: ({ editor }) => onChange(docToMd(editor.getJSON())),
   });
 
@@ -99,6 +110,10 @@ export function RichDocEditor({ initialMarkdown, onChange, onExit, onHeight, cla
         }
       }}
     >
+      {formats && <div className="jz-editor-formats" role="group" aria-label="Text formatting">
+        {formats.map(([key, label]) => <button type="button" className="jz-quiet" key={key}
+          onMouseDown={(event) => event.preventDefault()} onClick={() => runRichFormat(key)}>{label}</button>)}
+      </div>}
       <EditorContent editor={editor} />
     </div>
   );

@@ -1,19 +1,8 @@
-/**
- * Board metadata — multi-board state persisted to localStorage.
- * Each board gets a unique tldraw persistenceKey; tldraw handles the per-board
- * snapshot automatically. Switching boards forces a React key-remount of the
- * Tldraw component so the new persistenceKey takes effect cleanly.
- *
- * The first board reuses "jarwiz-pdf-v2" so existing canvas data is preserved
- * on upgrade. All subsequent boards use "jz-tldraw-{id}".
- */
-
+/** Board IDs, names, and current selection. The old IDB keys remain readable during migration. */
 export interface Board {
   id: string;
   name: string;
   createdAt: number;
-  /** True until the user completes (or dismisses) the onboarding dialog. */
-  isNew: boolean;
 }
 
 const BOARDS_KEY = 'jz-boards-v1';
@@ -58,8 +47,7 @@ function _isBoard(v: unknown): v is Board {
   return (
     typeof b.id === 'string' &&
     typeof b.name === 'string' &&
-    typeof b.createdAt === 'number' &&
-    typeof b.isNew === 'boolean'
+    typeof b.createdAt === 'number'
   );
 }
 
@@ -82,13 +70,7 @@ function _init(): void {
   } catch {
     /* corrupted — fall through to create defaults */
   }
-  // First run. Mark the first board `isNew` so a brand-new user gets the
-  // "What are you working on?" invitation on first open. An UPGRADING user (who
-  // has canvas data from before multi-board) is protected by BoardEntry's
-  // isEmpty guard: their board isn't empty, so the dialog never shows and the
-  // board is silently marked used. (We can't synchronously detect their tldraw
-  // data — it lives in IndexedDB — so the empty-check is the right gate.)
-  _boards = [{ id: LEGACY_ID, name: 'My workspace', createdAt: Date.now(), isNew: true }];
+  _boards = [{ id: LEGACY_ID, name: 'My workspace', createdAt: Date.now() }];
   _activeId = LEGACY_ID;
   _save();
 }
@@ -110,22 +92,17 @@ export function getActiveBoard(): Board | null {
   return _boards.find((b) => b.id === _activeId) ?? null;
 }
 
-export function getActivePersistenceKey(): string {
-  return boardPersistenceKey(_activeId);
-}
-
 export function getActiveBoardId(): string {
   return _activeId;
 }
 
 // ─── Mutations ───────────────────────────────────────────────────────────────
 
-export function createBoard(): Board {
+export function createBoard(name = 'Untitled board'): Board {
   const board: Board = {
     id: genId(),
-    name: 'Untitled board',
+    name,
     createdAt: Date.now(),
-    isNew: true,
   };
   _boards = [..._boards, board];
   _activeId = board.id;
@@ -147,35 +124,13 @@ export function renameBoard(id: string, name: string): void {
   _notify();
 }
 
-export function deleteBoard(id: string): void {
-  if (_boards.length <= 1) return; // can't delete the last board
-  const next = _boards.filter((b) => b.id !== id);
-  _boards = next;
-  if (_activeId === id) _activeId = next[0]!.id;
-  // The board's canvas data lives in IndexedDB (tldraw names the database
-  // "TLDRAW_DOCUMENT_v2" + persistenceKey) — delete it, best-effort, or every
-  // deleted board's shapes are orphaned on disk forever. The old localStorage
-  // sweep was a no-op: tldraw never persisted board data there.
-  try {
-    const key = boardPersistenceKey(id);
-    indexedDB.deleteDatabase(`TLDRAW_DOCUMENT_v2${key}`);
-  } catch { /* best effort */ }
-  _save();
-  _notify();
-}
-
-/** Overwrite the whole board list — the restore path (backup.ts) only. The
- *  caller reloads the page right after, so this writes without notifying:
- *  letting React re-render here would remount tldraw onto databases that are
- *  still being rewritten. */
-export function writeBoardsForRestore(boards: Board[], activeId: string): void {
-  _boards = boards;
-  _activeId = activeId;
-  _save();
-}
-
-export function markBoardUsed(id: string): void {
-  _boards = _boards.map((b) => (b.id === id ? { ...b, isNew: false } : b));
+/** Add a joined board without overwriting an existing local canvas. */
+export function rememberBoard(id: string, name: string): void {
+  if (_boards.some((board) => board.id === id)) {
+    renameBoard(id, name);
+    return;
+  }
+  _boards = [..._boards, { id, name, createdAt: Date.now() }];
   _save();
   _notify();
 }

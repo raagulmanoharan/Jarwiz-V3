@@ -2,7 +2,7 @@
   "name": "@jarwiz/shared",
   "version": "0.0.0",
   "private": true,
-  "description": "Jarwiz agent wire protocol and agent registry — the single source of truth shared by web and server.",
+  "description": "Jarwiz card schemas and board conversation contracts",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -17,7 +17,9 @@
     "dist"
   ],
   "dependencies": {
-    "@tldraw/validate": "5.1.0"
+    "@tldraw/validate": "5.1.0",
+    "zod": "^4.6.7",
+    "@tldraw/tlschema": "5.1.0"
   },
   "scripts": {
     "prepare": "npm run build",
