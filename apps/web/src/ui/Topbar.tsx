@@ -2,9 +2,9 @@ import { useValue, type Editor } from 'tldraw';
 import { ChevronRight, Maximize, MessageSquare, Minus, PanelLeft, Pencil, Plus, Share2 } from 'lucide-react';
 import type { Board } from '../boards/boardStore';
 
-export function Topbar({ board, workspace, navOpen, onNav, chatOpen, onChat, editor, onRename, onShare, people }: {
+export function Topbar({ board, workspace, navOpen, onNav, chatOpen, onChat, editor, onRename, onShare, people, ai }: {
   board: Board; workspace: string; navOpen: boolean; onNav: () => void; chatOpen: boolean; onChat: () => void;
-  people?: React.ReactNode; editor: Editor | null; onRename?: () => void; onShare: () => void;
+  people?: React.ReactNode; ai?: React.ReactNode; editor: Editor | null; onRename?: () => void; onShare: () => void;
 }) {
   return <header className="jz-lean-header">
     <button className="jz-icon" type="button" aria-label="Toggle workspaces" aria-expanded={navOpen} title="Toggle workspaces"
@@ -15,6 +15,7 @@ export function Topbar({ board, workspace, navOpen, onNav, chatOpen, onChat, edi
     <div className="jz-header-actions">
       {people}
       {editor && <ZoomControls editor={editor} />}
+      {ai}
       <button type="button" className="jz-button jz-header-share" onClick={onShare} disabled={!editor}><Share2 size={15} /> Share</button>
       <button type="button" className="jz-button" title="Toggle board chat" aria-label="Toggle board chat"
         aria-expanded={chatOpen} onClick={onChat}><MessageSquare size={16} /></button>

@@ -32,3 +32,4 @@ lerna-debug.log*
 *.local
 
 .jarwiz-boards/
+.jarwiz-chatgpt/

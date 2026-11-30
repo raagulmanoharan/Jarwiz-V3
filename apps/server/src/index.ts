@@ -8,7 +8,8 @@ import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
 import { BoardError, REQUEST_LIMIT } from '@jarwiz/shared';
 import { boardReply, demoReplies, replyAvailable, replyInput, teamReplyError, teamTurnTimeout } from './boardReply.js';
-import { hasModelKey, runWithRequestContext, sanitizeRequestKey } from './model.js';
+import { chatgptRoutes, chatgptSession, chatgptStatus } from './chatgptAuth.js';
+import { modelProvider, runWithRequestContext, sanitizeRequestKey } from './model.js';
 import { attachBoardSync, boardRoutes, consume, verifyOrigin } from './boards.js';
 
 try { process.loadEnvFile(fileURLToPath(new URL('../.env', import.meta.url))); }
@@ -23,7 +24,8 @@ app.use('/api/*', async (c, next) => {
     if (c.req.header('content-type')?.split(';')[0] !== 'application/json') throw new BoardError(400, 'Expected JSON.');
   }
   const key = sanitizeRequestKey(c.req.header('x-anthropic-key'));
-  return runWithRequestContext({ key }, next);
+  const chatgpt = chatgptSession(c);
+  return runWithRequestContext({ key, chatgpt }, next);
 });
 app.onError((error, c) => {
   if (error instanceof BoardError) return c.json({ error: error.message }, error.status);
@@ -32,10 +34,14 @@ app.onError((error, c) => {
   return c.json({ error: 'The board service could not finish. Try again.' }, 500);
 });
 app.get('/api/health', (c) => c.json({ ok: true }));
-app.get('/api/capabilities', (c) => c.json({
-  mode: hasModelKey() ? 'api' : demoReplies() ? 'demo' : 'offline',
-  live: hasModelKey(),
-}));
+app.get('/api/capabilities', (c) => {
+  const provider = modelProvider();
+  return c.json({
+    mode: provider ? 'api' : demoReplies() ? 'demo' : 'offline',
+    live: Boolean(provider), provider, chatgpt: chatgptStatus(c, chatgptSession(c)),
+  });
+});
+chatgptRoutes(app);
 app.post('/api/board-reply', async (c) => {
   consume('local board replies', 40);
   if (!replyAvailable()) throw new BoardError(503, 'Jarwiz is unavailable. Board chat still works.');
@@ -54,8 +60,8 @@ app.post('/api/board-reply', async (c) => {
       try {
         const reply = await boardReply(parsed.data, AbortSignal.any([signal, connection.signal]), (event) => write('activity', event));
         write('reply', reply);
-      } catch {
-        write('error', { error: teamReplyError });
+      } catch (error) {
+        write('error', { error: error instanceof BoardError ? error.message : teamReplyError });
       }
       await writes;
     });

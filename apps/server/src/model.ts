@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import Anthropic from '@anthropic-ai/sdk';
+import { hasChatGPTSession, type ChatGPTSession } from './chatgptAuth.js';
 
-interface RequestContext { key?: string }
+interface RequestContext { key?: string; chatgpt?: ChatGPTSession }
 const requests = new AsyncLocalStorage<RequestContext>();
 export const AGENT_MODEL = 'claude-opus-4-8';
 
@@ -15,3 +16,8 @@ export function runWithRequestContext<T>(context: RequestContext, run: () => T):
 export function modelKey() { return requests.getStore()?.key ?? process.env.ANTHROPIC_API_KEY?.trim(); }
 export function hasModelKey() { return Boolean(modelKey()); }
 export function anthropic() { return new Anthropic({ apiKey: modelKey() }); }
+export function connectedChatGPT() {
+  const context = requests.getStore();
+  return !context?.key && hasChatGPTSession(context?.chatgpt) ? context.chatgpt : undefined;
+}
+export function modelProvider() { return connectedChatGPT() ? 'chatgpt' : hasModelKey() ? 'anthropic' : undefined; }

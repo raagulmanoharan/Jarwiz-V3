@@ -343,8 +343,8 @@ class Room {
           run.events.push(event);
           this.notify();
         });
-      } catch {
-        reply = new Error(teamReplyError);
+      } catch (error) {
+        reply = new Error(error instanceof BoardError ? error.message : teamReplyError);
       }
       this.member(member.hash);
       const next = finishTurn(this.conversation(), promptId, reply, randomUUID(), run.events);

@@ -16,6 +16,7 @@ import { Presence, SharedCanvas, useSharedBoard, type SharedBoard } from './boar
 import { cardTitle, isCard } from './shapes/leanCards';
 import { boardRequest, boardUrl, requestLocalReply } from './lib/boardApi';
 import { Topbar } from './ui/Topbar';
+import { ChatGPTConnection, type ChatGPTStatus } from './ui/ChatGPTConnection';
 import { NameDialog, WorkspaceNavigation } from './ui/WorkspaceNavigation';
 import { BoardConversation } from './ui/BoardConversation';
 import { WorkspaceChannel } from './ui/WorkspaceChannel';
@@ -26,6 +27,7 @@ import { bringIntoView } from './ui/bringIntoView';
 import { CODE_CARD_SIZE, DOC_CARD_SIZE } from './shapes/leanCards';
 
 type Comment = { cardId: string; threadId?: string };
+type Capabilities = { mode: 'api' | 'demo' | 'offline'; chatgpt?: ChatGPTStatus };
 
 function BoardView({ board, workspace, nav, onNav, link }: { board: Board; workspace: string; nav: boolean; onNav: () => void; link?: SharedLink }) {
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -36,27 +38,28 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
   const [dock, setDock] = useState(() => readUiDraft('jz-chat-open', true));
   const [comment, setComment] = useState<Comment | null>(null);
   const [online, setOnline] = useState(false);
-  const [localAssistant, setLocalAssistant] = useState(false);
+  const [capabilities, setCapabilities] = useState<Capabilities>();
   const localRun = useSyncExternalStore(subscribeLocalTeamRuns, () => getLocalTeamRun(board.id));
   const local = useLocalConversation(board.id, !link);
   const remote = useSharedBoard(link?.room);
   const state = link ? remote.board?.state ?? emptyConversation : local.state;
   const author = remote.board?.author ?? profile;
-  const assistant = link ? remote.board?.assistant ?? false : localAssistant;
+  const assistant = capabilities ? capabilities.mode !== 'offline' : remote.board?.assistant ?? false;
   const teamRun = link ? remote.board?.teamRun : localRun;
   const busy = link ? remote.board?.busy ?? false : Boolean(localRun);
   const disabled = link ? !remote.connected || !online || remote.revoked : local.loading || Boolean(local.error) || !editor;
   const shown = remote.board ? { ...board, name: remote.board.name } : board;
   const problem = remote.error || local.error;
 
+  const refreshCapabilities = useCallback(async (signal?: AbortSignal) => {
+    const status = await boardRequest<Capabilities>('/api/capabilities', undefined, signal);
+    if (!signal?.aborted) setCapabilities(status);
+  }, []);
   useEffect(() => {
-    if (link) return;
-    let live = true;
-    void boardRequest<{ mode: string }>('/api/capabilities').then(({ mode }) => {
-      if (live) setLocalAssistant(mode === 'api' || mode === 'demo');
-    }).catch(() => {});
-    return () => { live = false; };
-  }, [link]);
+    const connection = new AbortController();
+    void refreshCapabilities(connection.signal).catch(() => {});
+    return () => connection.abort();
+  }, [refreshCapabilities]);
 
   useEffect(() => {
     if (link && remote.board && remote.board.name !== board.name) renameBoard(board.id, remote.board.name);
@@ -217,6 +220,7 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
   return <div className="jz-board-view">
     <Topbar board={shown} workspace={workspace} editor={editor} navOpen={nav} onNav={onNav} chatOpen={dock}
       onChat={() => setDockOpen(!dock)} onShare={() => setSharing(true)} onRename={disabled ? undefined : () => setRename(true)}
+      ai={capabilities?.chatgpt && <ChatGPTConnection status={capabilities.chatgpt} busy={busy} onChange={refreshCapabilities} />}
       people={link && editor && remote.board ? <Presence editor={editor} author={remote.board.author} /> : null} />
     <div className="jz-board-body">
       {link

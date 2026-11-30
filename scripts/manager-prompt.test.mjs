@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
+import { createParser } from 'eventsource-parser';
 import { boardReply, teamTurnTimeout } from '../apps/server/src/boardReply.ts';
 import { managerSystemPrompt } from '../apps/server/src/managerPrompt.ts';
 import { hasModelKey, runWithRequestContext } from '../apps/server/src/model.ts';
-import { teamActivitySchema } from '@jarwiz/shared';
+import { replySchema, teamActivitySchema } from '@jarwiz/shared';
 
 const card = (text, title = 'Launch brief') => ({
   id: 'shape:launch', type: 'doc-card', content: { title, text, revision: 4 },
@@ -14,6 +15,27 @@ const card = (text, title = 'Launch brief') => ({
 async function turn(input) {
   const events = [];
   const reply = await boardReply({ history: [], ...input }, AbortSignal.timeout(teamTurnTimeout), (event) => events.push(event));
+  return { reply, events: teamActivitySchema.parse(events) };
+}
+
+async function hostedTurn(origin, input) {
+  const response = await fetch(new URL('/api/board-reply', origin), {
+    method: 'POST',
+    headers: { Origin: origin, Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ history: [], ...input }),
+    signal: AbortSignal.timeout(teamTurnTimeout + 5000),
+  });
+  assert.ok(response.ok, 'Hosted reply returned HTTP ' + response.status);
+  assert.match(response.headers.get('content-type') ?? '', /text\/event-stream/);
+  const events = [];
+  let reply;
+  createParser({ onEvent({ event, data }) {
+    const value = JSON.parse(data);
+    if (event === 'activity') events.push(value);
+    if (event === 'reply') reply = replySchema.parse(value);
+    if (event === 'error') throw new Error(value.error);
+  } }).feed(await response.text());
+  assert.ok(reply, 'The hosted reply stream ended before delivering a reply.');
   return { reply, events: teamActivitySchema.parse(events) };
 }
 
@@ -165,13 +187,24 @@ const liveCases = [
   },
 ];
 
-test('live Manager prompt evals', { skip: process.env.JARWIZ_LIVE_PROMPT_EVAL !== '1' }, async (t) => {
-  if (!hasModelKey()) {
-    try { process.loadEnvFile(new URL('../apps/server/.env', import.meta.url)); }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
+const evalUrl = process.env.JARWIZ_PROMPT_EVAL_URL;
+test('live Manager prompt evals', { skip: !evalUrl && process.env.JARWIZ_LIVE_PROMPT_EVAL !== '1' }, async (t) => {
+  let evaluate = turn;
+  if (evalUrl) {
+    const origin = new URL(evalUrl).origin;
+    const response = await fetch(new URL('/api/capabilities', origin), { signal: AbortSignal.timeout(30_000) });
+    assert.ok(response.ok, 'Hosted capabilities returned HTTP ' + response.status);
+    const { mode, live } = await response.json();
+    assert.ok(mode === 'api' && live === true, 'Hosted Jarwiz reports ' + mode + ' mode. Live evals require a model on the server.');
+    evaluate = (input) => hostedTurn(origin, input);
+  } else {
+    if (!hasModelKey()) {
+      try { process.loadEnvFile(new URL('../apps/server/.env', import.meta.url)); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    assert.ok(hasModelKey(), 'Set ANTHROPIC_API_KEY before running the live prompt evals.');
   }
-  assert.ok(hasModelKey(), 'Set ANTHROPIC_API_KEY before running the live prompt evals.');
   for (const scenario of liveCases) {
-    await t.test(scenario.name, async () => scenario.check(await turn(scenario.input)));
+    await t.test(scenario.name, async () => scenario.check(await evaluate(scenario.input)));
   }
 });

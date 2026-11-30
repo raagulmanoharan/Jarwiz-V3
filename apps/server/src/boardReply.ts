@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { setTimeout as delay } from 'node:timers/promises';
-import { cardBase, cardBody, CHAT_LIMIT, shapeId, specialists, TITLE_LIMIT, type Reply, type TeamEvent } from '@jarwiz/shared';
+import { BoardError, cardBase, cardBody, CHAT_LIMIT, shapeId, specialists, TITLE_LIMIT, type Reply, type TeamEvent } from '@jarwiz/shared';
 import { generateText } from './generate.js';
-import { hasModelKey } from './model.js';
+import { modelProvider } from './model.js';
 import { agentInstructions, agentModel } from './teamAgents.js';
 import { parseJsonObject } from './util.js';
 
@@ -18,9 +18,13 @@ export const replyInput = z.object({
 });
 export type ReplyInput = z.infer<typeof replyInput>;
 export const demoReplies = () => process.env.JARWIZ_CHAT_DEMO === '1';
-export const replyAvailable = () => hasModelKey() || demoReplies();
+export const replyAvailable = () => Boolean(modelProvider()) || demoReplies();
 export const teamTurnTimeout = 55_000;
 export const teamReplyError = 'Jarwiz could not finish this reply. Try again.';
+
+function stopsTurn(error: unknown): error is BoardError {
+  return error instanceof BoardError && (error.status === 403 || error.status === 429 || error.status === 503);
+}
 
 const brief = z.string().trim().min(1).max(240);
 const plan = z.object({
@@ -86,7 +90,7 @@ function demoModel(input: ReplyInput): Model {
 }
 
 export async function boardReply(input: ReplyInput, signal: AbortSignal, emit: (event: TeamEvent) => void = () => {}): Promise<Reply> {
-  const model = !hasModelKey() && demoReplies() ? demoModel(input) : generateText;
+  const model = !modelProvider() && demoReplies() ? demoModel(input) : generateText;
   const history = input.history.slice(-12).map((message) => ({ ...message, text: message.text.slice(0, 850) }));
   const card = input.card ? {
     ...input.card, content: { ...input.card.content, text: input.card.content.text.slice(0, 12_000) },
@@ -99,7 +103,7 @@ export async function boardReply(input: ReplyInput, signal: AbortSignal, emit: (
     const role = stage === 'plan' || stage === 'review' ? 'manager' : stage;
     return model({
       system: [agentInstructions(role), contextRules, instruction].join('\n'),
-      user: JSON.stringify({ ...context, ...data }), model: agentModel(role), maxTokens,
+      user: JSON.stringify({ ...context, ...data }), model: agentModel(role), maxTokens, role,
       signal: limit ? AbortSignal.any([signal, AbortSignal.timeout(limit)]) : signal,
     }, stage);
   };
@@ -109,23 +113,27 @@ export async function boardReply(input: ReplyInput, signal: AbortSignal, emit: (
     let assignments: z.infer<typeof plan>['tasks'] = [];
     try {
       assignments = plan.parse(parseJsonObject(await run('plan', planning, {}, 700, 10_000))).tasks;
-    } catch {
+    } catch (error) {
       signal.throwIfAborted();
+      if (stopsTurn(error)) throw error;
       record('manager', 'decision', 'Planning was unavailable. Jarwiz will answer directly.');
     }
     for (const { agent, task } of assignments) record(agent, 'assigned', task);
+    let blocked: BoardError | undefined;
     const results = await Promise.all(assignments.map(async ({ agent, task }) => {
       record(agent, 'working');
       try {
         const result = handoff.parse(parseJsonObject(await run(agent, working, { task }, 1_800, 22_000)));
         record(agent, 'completed', result.summary);
         return { agent, task, ...result };
-      } catch {
+      } catch (error) {
+        if (stopsTurn(error)) blocked ??= error;
         record(agent, 'failed', 'No handoff received.');
         return { agent, task, unavailable: true };
       }
     }));
     signal.throwIfAborted();
+    if (blocked) throw blocked;
     if (results.length) record('manager', 'reviewing');
     const { text, change, decision } = suggestion.parse(parseJsonObject(await run('review', reviewing, { results }, 5_200)));
     let proposal: Reply['proposal'] = change?.action === 'add' ? change : null;
@@ -136,7 +144,7 @@ export async function boardReply(input: ReplyInput, signal: AbortSignal, emit: (
     if (decision) record('manager', 'decision', decision);
     return { text, proposal };
   } catch (error) {
-    record('manager', 'failed', teamReplyError);
+    record('manager', 'failed', error instanceof BoardError ? error.message : teamReplyError);
     throw error;
   }
 }
