@@ -30,8 +30,8 @@ type ChatProps = {
   invoke: (id: string) => Promise<void>;
 };
 
-export function BoardConversation({ comment, onComment, channel, ...props }: ChatProps & {
-  comment: CommentView | null; onComment: (next: CommentView | null) => void; channel: React.ReactNode;
+export function BoardConversation({ comment, onComment, channel, modelControl, ...props }: ChatProps & {
+  comment: CommentView | null; onComment: (next: CommentView | null) => void; channel: React.ReactNode; modelControl?: React.ReactNode;
 }) {
   const [view, setView] = useState(() => readUiDraft<'chat' | 'channel'>('jz-dock-view', 'chat'));
   function select(next: typeof view) { setView(next); saveUiDraft('jz-dock-view', next); }
@@ -47,6 +47,7 @@ export function BoardConversation({ comment, onComment, channel, ...props }: Cha
       </nav>}
       <button type="button" className="jz-icon" aria-label="Hide chat panel" title="Hide chat panel" onClick={props.close}><PanelRightClose size={16} /></button>
     </header>
+    {!comment && view === 'chat' && modelControl}
     {props.problem && <p className="jz-chat-status jz-problem" role="status">{props.problem}</p>}
     {comment ? <Comments {...props} view={comment} onComment={onComment} />
       : view === 'chat' ? <Chat {...props} /> : channel}

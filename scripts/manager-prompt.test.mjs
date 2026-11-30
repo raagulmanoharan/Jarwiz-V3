@@ -18,12 +18,13 @@ async function turn(input) {
   return { reply, events: teamActivitySchema.parse(events) };
 }
 
-async function hostedTurn(origin, input) {
+async function hostedTurn(origin, input, headers) {
   const response = await fetch(new URL('/api/board-reply', origin), {
     method: 'POST',
-    headers: { Origin: origin, Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+    headers: { ...headers, Origin: origin, Accept: 'text/event-stream', 'Content-Type': 'application/json' },
     body: JSON.stringify({ history: [], ...input }),
     signal: AbortSignal.timeout(teamTurnTimeout + 5000),
+    redirect: 'error',
   });
   assert.ok(response.ok, 'Hosted reply returned HTTP ' + response.status);
   assert.match(response.headers.get('content-type') ?? '', /text\/event-stream/);
@@ -37,6 +38,28 @@ async function hostedTurn(origin, input) {
   } }).feed(await response.text());
   assert.ok(reply, 'The hosted reply stream ended before delivering a reply.');
   return { reply, events: teamActivitySchema.parse(events) };
+}
+
+async function hostedOpenAI(t, origin, apiKey) {
+  const url = new URL(origin);
+  assert.ok(url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)),
+    'OpenAI key evals require HTTPS or a loopback address.');
+  const post = (path, body, headers) => fetch(new URL(path, origin), {
+    method: 'POST', headers: { ...headers, Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(30_000), redirect: 'error',
+  });
+  const response = await post('/api/openai/connect', { apiKey });
+  assert.ok(response.ok, 'Hosted OpenAI key check returned HTTP ' + response.status);
+  const cookie = response.headers.getSetCookie()
+    .map((value) => value.split(';')[0])
+    .find((value) => /^(?:__Host-)?jz_openai_key=[A-Za-z0-9_-]{43}$/.test(value));
+  assert.ok(cookie, 'Hosted OpenAI key check did not return a session.');
+  const headers = { Cookie: cookie };
+  t.after(async () => {
+    const disconnected = await post('/api/openai/disconnect', {}, headers);
+    assert.ok(disconnected.ok, 'Hosted OpenAI disconnect returned HTTP ' + disconnected.status);
+  });
+  return headers;
 }
 
 const assignments = (events) => events.filter(({ kind }) => kind === 'assigned').map(({ actor }) => actor).sort();
@@ -192,11 +215,14 @@ test('live Manager prompt evals', { skip: !evalUrl && process.env.JARWIZ_LIVE_PR
   let evaluate = turn;
   if (evalUrl) {
     const origin = new URL(evalUrl).origin;
-    const response = await fetch(new URL('/api/capabilities', origin), { signal: AbortSignal.timeout(30_000) });
+    const key = process.env.JARWIZ_PROMPT_EVAL_API_KEY?.trim();
+    const headers = key ? await hostedOpenAI(t, origin, key) : undefined;
+    const response = await fetch(new URL('/api/capabilities', origin), { headers, signal: AbortSignal.timeout(30_000), redirect: 'error' });
     assert.ok(response.ok, 'Hosted capabilities returned HTTP ' + response.status);
-    const { mode, live } = await response.json();
+    const { mode, live, provider } = await response.json();
     assert.ok(mode === 'api' && live === true, 'Hosted Jarwiz reports ' + mode + ' mode. Live evals require a model on the server.');
-    evaluate = (input) => hostedTurn(origin, input);
+    if (key) assert.equal(provider, 'openai', 'Expected an OpenAI API key session.');
+    evaluate = (input) => hostedTurn(origin, input, headers);
   } else {
     if (!hasModelKey()) {
       try { process.loadEnvFile(new URL('../apps/server/.env', import.meta.url)); }

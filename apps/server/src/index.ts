@@ -10,6 +10,7 @@ import { BoardError, REQUEST_LIMIT } from '@jarwiz/shared';
 import { boardReply, demoReplies, replyAvailable, replyInput, teamReplyError, teamTurnTimeout } from './boardReply.js';
 import { chatgptRoutes, chatgptSession, chatgptStatus } from './chatgptAuth.js';
 import { modelProvider, runWithRequestContext, sanitizeRequestKey } from './model.js';
+import { connectOpenAIKey, disconnectOpenAIKey, openaiKeySession, openaiKeyStatus } from './openaiKey.js';
 import { attachBoardSync, boardRoutes, consume, verifyOrigin } from './boards.js';
 
 try { process.loadEnvFile(fileURLToPath(new URL('../.env', import.meta.url))); }
@@ -25,7 +26,8 @@ app.use('/api/*', async (c, next) => {
   }
   const key = sanitizeRequestKey(c.req.header('x-anthropic-key'));
   const chatgpt = chatgptSession(c);
-  return runWithRequestContext({ key, chatgpt }, next);
+  const openai = openaiKeySession(c);
+  return runWithRequestContext({ key, chatgpt, openai }, next);
 });
 app.onError((error, c) => {
   if (error instanceof BoardError) return c.json({ error: error.message }, error.status);
@@ -38,10 +40,15 @@ app.get('/api/capabilities', (c) => {
   const provider = modelProvider();
   return c.json({
     mode: provider ? 'api' : demoReplies() ? 'demo' : 'offline',
-    live: Boolean(provider), provider, chatgpt: chatgptStatus(c, chatgptSession(c)),
+    live: Boolean(provider), provider, chatgpt: chatgptStatus(c, chatgptSession(c)), openai: openaiKeyStatus(c),
   });
 });
 chatgptRoutes(app);
+app.post('/api/openai/connect', (c) => {
+  consume('OpenAI key checks', 20);
+  return connectOpenAIKey(c);
+});
+app.post('/api/openai/disconnect', disconnectOpenAIKey);
 app.post('/api/board-reply', async (c) => {
   consume('local board replies', 40);
   if (!replyAvailable()) throw new BoardError(503, 'Jarwiz is unavailable. Board chat still works.');

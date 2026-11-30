@@ -218,6 +218,11 @@ a { color: inherit; }
 .jz-chat-empty p, .jz-chat-status { font-size: 12px; margin: 0; }
 .jz-chat-status { color: var(--jz-ink-700); padding: 8px 15px; }
 .jz-chat-status.jz-problem { color: var(--jz-danger); }
+.jz-chat-model {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 12px;
+  border-bottom: 1px solid var(--jz-hairline); font-size: 12px; color: var(--jz-ink-700); flex: none;
+}
+.jz-chat-model .jz-quiet { min-height: 26px; font-size: 12px; }
 .jz-chat-entry + .jz-chat-entry, .jz-thread-reply + .jz-thread-reply { margin-top: 17px; }
 .jz-thread-reply { display: flex; align-items: flex-start; gap: 9px; }
 .jz-chat-avatar, .jz-people span {

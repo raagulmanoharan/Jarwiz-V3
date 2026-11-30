@@ -17,6 +17,7 @@ import { cardTitle, isCard } from './shapes/leanCards';
 import { boardRequest, boardUrl, requestLocalReply } from './lib/boardApi';
 import { Topbar } from './ui/Topbar';
 import { ChatGPTConnection, type ChatGPTStatus } from './ui/ChatGPTConnection';
+import { OpenAIKeyConnection } from './ui/OpenAIKeyConnection';
 import { NameDialog, WorkspaceNavigation } from './ui/WorkspaceNavigation';
 import { BoardConversation } from './ui/BoardConversation';
 import { WorkspaceChannel } from './ui/WorkspaceChannel';
@@ -27,7 +28,7 @@ import { bringIntoView } from './ui/bringIntoView';
 import { CODE_CARD_SIZE, DOC_CARD_SIZE } from './shapes/leanCards';
 
 type Comment = { cardId: string; threadId?: string };
-type Capabilities = { mode: 'api' | 'demo' | 'offline'; chatgpt?: ChatGPTStatus };
+type Capabilities = { mode: 'api' | 'demo' | 'offline'; chatgpt?: ChatGPTStatus; openai?: { connected: boolean } };
 
 function BoardView({ board, workspace, nav, onNav, link }: { board: Board; workspace: string; nav: boolean; onNav: () => void; link?: SharedLink }) {
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -47,7 +48,7 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
   const assistant = capabilities ? capabilities.mode !== 'offline' : remote.board?.assistant ?? false;
   const teamRun = link ? remote.board?.teamRun : localRun;
   const busy = link ? remote.board?.busy ?? false : Boolean(localRun);
-  const disabled = link ? !remote.connected || !online || remote.revoked : local.loading || Boolean(local.error) || !editor;
+  const disabled = link ? !remote.connected || !online || remote.revoked : local.loading || Boolean(local.error);
   const shown = remote.board ? { ...board, name: remote.board.name } : board;
   const problem = remote.error || local.error;
 
@@ -57,8 +58,10 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
   }, []);
   useEffect(() => {
     const connection = new AbortController();
-    void refreshCapabilities(connection.signal).catch(() => {});
-    return () => connection.abort();
+    const refresh = () => void refreshCapabilities(connection.signal).catch(() => {});
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { connection.abort(); window.removeEventListener('focus', refresh); };
   }, [refreshCapabilities]);
 
   useEffect(() => {
@@ -127,16 +130,17 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
       remote.accept(saved);
       return saved;
     }
-    if (!editor) throw new Error('The canvas is opening.');
     const activeEditor = editor;
     const saved = await writeConversation(board.id, (current, persist) => changeConversation(current, action, {
       author: profile,
       reference: (id) => {
+        if (!activeEditor) throw new Error('Open the canvas to use this card reference.');
         const shape = activeEditor.getShape(id as TLShapeId);
         if (!isCard(shape)) throw new Error('This card has been removed.');
         return { cardId: shape.id, title: cardTitle(shape).slice(0, 120) };
       },
       apply: (entry) => {
+        if (!activeEditor) throw new Error('Open the canvas to apply this proposal.');
         const proposal = entry.proposal!;
         if (proposal.action === 'add') {
           const id = createShapeId('proposal-' + entry.id);
@@ -167,18 +171,18 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
       remote.accept(await boardRequest<typeof state>(boardUrl(link.room, '/reply'), { messageId: id }));
       return;
     }
-    if (!editor) return;
     const canvas = editor;
     await withLocalTurn(board.id, async () => {
       const latest = await readConversation(board.id);
       const entry = latest.messages.find((row) => row.id === id && row.ask);
       if (!entry || latest.messages.some((row) => row.replyTo === id)) return;
-      const reference = entry.reference ? canvas.getShape(entry.reference.cardId as TLShapeId) : undefined;
+      const reference = entry.reference ? canvas?.getShape(entry.reference.cardId as TLShapeId) : undefined;
       const events: TeamEvent[] = [];
       setLocalTeamRun(board.id, { promptId: id, events: [] });
       try {
         let reply: Reply | Error;
         try {
+          if (entry.reference && !canvas) throw new Error('Open the canvas to use this card reference.');
           if (entry.reference && !isCard(reference)) throw new Error('This request’s referenced card has been removed.');
           reply = await requestLocalReply({
             text: entry.text, history: latest.messages.slice(-12).map((row) => ({ author: row.author.name, text: row.text })),
@@ -231,6 +235,10 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
       {dock && <BoardConversation boardId={board.id} linkBoardId={link?.room ?? board.id} editor={editor} state={state} author={author} disabled={disabled}
         assistant={assistant} busy={busy} problem={problem} close={() => setDockOpen(false)} profile={link ? undefined : () => setProfileDialog(true)}
         reveal={reveal} act={act} invoke={invoke} comment={comment} onComment={navigateComment}
+        modelControl={capabilities?.openai && window.isSecureContext && <div className="jz-chat-model">
+          <span>{capabilities.mode === 'api' ? 'Live replies' : capabilities.mode === 'demo' ? 'Demo replies' : 'AI offline'}</span>
+          <OpenAIKeyConnection connected={capabilities.openai.connected} busy={busy} onChange={refreshCapabilities} />
+        </div>}
         channel={<WorkspaceChannel board={shown} state={state} active={teamRun} />} />}
     </div>
     {rename && <NameDialog title="Rename board" label="Board name" initial={shown.name} onClose={() => setRename(false)}
