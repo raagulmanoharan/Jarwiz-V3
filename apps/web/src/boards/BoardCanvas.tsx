@@ -14,8 +14,7 @@ import { createCard, ToolRail } from '../ui/ToolRail';
 
 const assets = getAssetUrlsByImport();
 const tools = [SelectTool, HandTool, ZoomTool];
-const licenseKey = import.meta.env.VITE_TLDRAW_LICENSE_KEY ??
-  'tldraw-2026-10-15/WyJxSWVWdzRkOCIsWyIqIl0sMTYsIjIwMjYtMTAtMTUiXQ.kbXeMnnbA7b3yl5tzrPUQFUMHCIAXwux32h1OB1m53DMcWkX5L3g0RRdvbg6cnfDP+ucDho9QfIy/4d3YkDrnA';
+const licenseKey = import.meta.env.VITE_TLDRAW_LICENSE_KEY || undefined;
 
 export function commitLocalCard(editor: Editor, id: TLShapeId, expected: CardContent, next: CardContent, extra?: { proposalId: string }) {
   const current = editor.getShape(id);

@@ -16,3 +16,6 @@ services:
         value: "1"
       - key: JARWIZ_BOARD_DIR
         value: /tmp/jarwiz-boards
+      # Supply a tldraw license for the hosted domain in the Render dashboard.
+      - key: VITE_TLDRAW_LICENSE_KEY
+        sync: false
