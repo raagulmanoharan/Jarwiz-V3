@@ -70,9 +70,9 @@ Design at 1440 × 900 and verify at 1280 × 800 and 1024 × 768. At the smaller 
 
 Long generation never locks the canvas or takes another person's camera. Progress appears in chat and on the target's status indicator. Completed work receives a discoverable change mark. Reuse Chopin's viewport-aware change tracking so an update outside the view remains marked until the person sees it.
 
-**Two authored primitives can support the richer experience.**
+**Canvas actions follow the work people want to do.**
 
-Retain the existing `doc-card` and `code-card` foundation. Present ordinary writing as Text. Present generated interactive work as a Prototype view of the existing Code primitive. This preserves the earlier two-primitive requirement while changing the experience toward ideation.
+Expose **Write**, **Reference**, and **Prototype** on the canvas. **Prototype** drafts a request in the right-hand Jarwiz chat using the board and any active card reference. Store the results in the existing `doc-card` and `code-card` representations.
 
 | Primitive | Supported content | User interaction |
 | --- | --- | --- |
@@ -485,7 +485,7 @@ During implementation, inspect routes, imports, package dependencies, stored for
 | Item | Recommendation | Status and resolution |
 | --- | --- | --- |
 | Overall foundation | Extend Jarwiz and vendor bounded Chopin modules | Recommended. P0 validates the direct reuse boundary. |
-| Primitive presentation | Retain Text/Code internally and show generated Code work as Prototype | Recommended interpretation of the earlier two-primitive requirement and latest ideation direction. |
+| Canvas actions | Offer Write, Reference, and Prototype | People choose what they want to do. The board keeps its existing card representations. |
 | Branch interaction | One shared family position with a personal on-canvas comparison view | Product behavior specified. P0 must validate the tldraw implementation and accessibility. |
 | Representative choice | A deliberate shared “Use this variation” action | Recommended. Merely inspecting an alternative remains personal. |
 | Agent edits | Apply explicitly requested reversible edits with change marks, recovery, and server scope checks | Recommended evolution of the current review-every-proposal behavior. |

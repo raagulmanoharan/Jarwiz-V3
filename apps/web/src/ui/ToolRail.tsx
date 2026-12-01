@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { createShapeId, useValue, type Editor, type TLShapeId } from 'tldraw';
-import { Code2, Hand, MousePointer2, Paperclip, Type } from 'lucide-react';
+import { Hand, MousePointer2, Paperclip, Play, Type } from 'lucide-react';
 import type { CardContent, LeanCardType } from '@jarwiz/shared';
 import { CODE_CARD_SIZE, DOC_CARD_SIZE, type CodeCardShape, type DocCardShape } from '../shapes/leanCards';
 import { bringIntoView } from './bringIntoView';
@@ -46,7 +46,9 @@ export function createCard(editor: Editor, type: LeanCardType, content?: CardCon
   return id;
 }
 
-export function ToolRail({ editor, readonly, addReference }: { editor: Editor; readonly: boolean; addReference?: (file: File) => void }) {
+export function ToolRail({ editor, readonly, addReference, createPrototype }: {
+  editor: Editor; readonly: boolean; addReference?: (file: File) => void; createPrototype?: () => void;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const tool = useValue('current tool', () => editor.getCurrentToolId(), [editor]);
   return <div className="jz-lean-tools" role="group" aria-label="Canvas tools">
@@ -55,13 +57,13 @@ export function ToolRail({ editor, readonly, addReference }: { editor: Editor; r
     <button className="jz-tool" type="button" aria-pressed={tool === 'hand'} aria-label="Pan" title="Pan (H)"
       onClick={() => editor.setCurrentTool('hand').focus()}><Hand size={17} /></button>
     <span className="jz-tool-divider" />
-    <button className="jz-tool jz-tool-label" type="button" aria-label="Text card" disabled={readonly}
-      onClick={() => createCard(editor, 'doc-card')}><Type size={17} />Text</button>
-    <button className="jz-tool jz-tool-label" type="button" aria-label="Code card" disabled={readonly}
-      onClick={() => createCard(editor, 'code-card')}><Code2 size={17} />Code</button>
+    <button className="jz-tool jz-tool-label" type="button" title="Write a note" disabled={readonly}
+      onClick={() => createCard(editor, 'doc-card')}><Type size={17} />Write</button>
     {addReference && <><input type="file" ref={input} hidden accept="image/png,image/jpeg,image/webp,.txt,.md,.markdown,.pdf"
       onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) addReference(file); }} />
       <button className="jz-tool jz-tool-label" type="button" aria-label="Add reference" title="Add reference" disabled={readonly}
         onClick={() => input.current?.click()}><Paperclip size={16} /><span>Reference</span></button></>}
+    {createPrototype && <button className="jz-tool jz-tool-label" type="button" aria-label="Create prototype"
+      title="Create a prototype with Jarwiz" disabled={readonly} onClick={createPrototype}><Play size={16} />Prototype</button>}
   </div>;
 }

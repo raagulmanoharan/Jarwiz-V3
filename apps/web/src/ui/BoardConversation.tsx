@@ -15,6 +15,8 @@ const ReplyMarkdown = lazy(() => import('./ReplyMarkdown'));
 
 type Action = ConversationAction;
 type CommentView = { cardId: string; threadId?: string; title?: string };
+export type ChatFocus = JarwizFocus | { prompt: string };
+
 type ChatProps = {
   boardId: string;
   linkBoardId: string;
@@ -32,7 +34,7 @@ type ChatProps = {
   invoke: (id: string, details?: { text?: string; mode?: IdeationMode }) => Promise<void>;
   room?: string;
   ideas: IdeationView;
-  focus?: JarwizFocus;
+  focus?: ChatFocus;
   consumeFocus?: () => void;
   supportsIdeas: boolean;
   askByDefault: boolean;
@@ -168,7 +170,12 @@ function Chat({ boardId, editor, state, author, disabled, assistant, busy, profi
   }
   useEffect(() => {
     if (!focus) return;
-    update({ ...latestDraft.current, target: focus.id, title: focus.title, selection: focus.selection, ask: true, text: focus.text ?? latestDraft.current.text });
+    const current = latestDraft.current;
+    if ('prompt' in focus) {
+      if (!current.text.trim()) update({ ...current, ask: true, text: focus.prompt });
+    } else {
+      update({ ...current, target: focus.id, title: focus.title, selection: focus.selection, ask: true, text: focus.text ?? current.text });
+    }
     consumeFocus?.();
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Board message"]')?.focus());
   }, [focus]);

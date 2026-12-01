@@ -19,8 +19,7 @@ import { Topbar } from './ui/Topbar';
 import { ChatGPTConnection, type ChatGPTStatus } from './ui/ChatGPTConnection';
 import { OpenAIKeyConnection } from './ui/OpenAIKeyConnection';
 import { NameDialog, WorkspaceNavigation } from './ui/WorkspaceNavigation';
-import { BoardConversation } from './ui/BoardConversation';
-import type { JarwizFocus } from './ui/VariantPanel';
+import { BoardConversation, type ChatFocus } from './ui/BoardConversation';
 import { WorkspaceChannel } from './ui/WorkspaceChannel';
 import { ShareBoard } from './ui/ShareBoard';
 import { ErrorBoundary } from './ui/ErrorBoundary';
@@ -45,7 +44,7 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
   const [capabilities, setCapabilities] = useState<Capabilities>();
   const [variantPanel, setVariantPanel] = useState<string>();
   const [locateNewCard, setLocateNewCard] = useState<string>();
-  const [focus, setFocus] = useState<JarwizFocus>();
+  const [focus, setFocus] = useState<ChatFocus>();
   const [operationError, setOperationError] = useState('');
   const hosting = useRef<Promise<string> | null>(null);
   const localRun = useSyncExternalStore(subscribeLocalTeamRuns, () => getLocalTeamRun(board.id));
@@ -262,7 +261,7 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
     return url.href;
   }
 
-  function askAbout(target: JarwizFocus) {
+  function askAbout(target: ChatFocus) {
     setFocus({ ...target }); setDockOpen(true); navigateComment(null);
     saveUiDraft('jz-dock-view', 'chat');
   }
@@ -305,6 +304,9 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
     } : undefined,
     undo: activeRoom ? async (id: string, revision: number) => { await boardRequest(boardUrl(activeRoom, '/ideas/undo'), { variant: id, revision }); } : undefined,
     addReference: supportsIdeas ? upload : undefined,
+    createPrototype: supportsIdeas && assistant ? () => askAbout({
+      prompt: 'Create a clickable prototype using the ideas and references on this board.',
+    }) : undefined,
   };
   return <div className="jz-board-view">
     <Topbar board={shown} workspace={workspace} editor={editor} navOpen={nav} onNav={onNav} chatOpen={dock}

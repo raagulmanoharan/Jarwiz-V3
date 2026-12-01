@@ -65,7 +65,7 @@ try {
   const owner = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const a = await owner.newPage(); inspect(a);
   await a.goto(origin());
-  await button(a, 'Text card').click();
+  await button(a, 'Write').click();
   await card(a, 'Text').locator('.ProseMirror').fill('People struggle to find help with small repairs.');
   await field(a, 'Card title').fill('Repair concept');
   assert.equal(await field(a, 'Card title').inputValue(), 'Repair concept');
@@ -122,7 +122,18 @@ try {
   await check(owner, room, ({ ideation }) => Object.values(ideation.families).some(({ chosen }) => chosen.title === 'reference.md'));
   await button(a, 'Fit board').click();
   await card(a, 'reference.md').waitFor();
-  await send(a, 'Create a clickable prototype from the reference.');
+  const tools = role(a, 'group', 'Canvas tools');
+  assert.deepEqual(await tools.getByRole('button').allTextContents(), ['', '', 'Write', 'Reference', 'Prototype']);
+  const composer = field(a, 'Board message');
+  await composer.fill('Keep this draft while I check the activity.');
+  await button(a, 'Workspace Channel').click();
+  await button(tools, 'Create prototype').click();
+  assert.equal(await composer.inputValue(), 'Keep this draft while I check the activity.');
+  await composer.clear();
+  await button(tools, 'Create prototype').click();
+  assert.equal(await composer.inputValue(), 'Create a clickable prototype using the ideas and references on this board.');
+  assert.equal(await card(a, 'Booking prototype').count(), 0);
+  await composer.press('Enter');
   await see(a, 'Demo prototype ready. Try the booking flow on the canvas.');
   await button(a, 'Fit board').click();
   await button(b, 'Fit board').click();
@@ -137,7 +148,7 @@ try {
   await button(frame, 'Preview booking').click();
   await role(frame, 'heading', 'Booking preview').waitFor();
   await button(card(a, 'Variations'), 'Close variations').click();
-  passed('A document reference, Chopin visual, and isolated clickable prototype render on the board.');
+  passed('Prototype opens the right-hand chat, preserves drafts, and creates a clickable preview when sent.');
 
   await button(a, 'Ask Jarwiz about Booking prototype').click();
   await send(a, 'Give me three variations with different navigation.');

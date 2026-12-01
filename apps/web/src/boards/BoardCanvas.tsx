@@ -50,18 +50,21 @@ type CanvasProps = {
   showVariants?: CardScope['showVariants'];
   undo?: CardScope['undo'];
   addReference?: (file: File, point?: { x: number; y: number }) => Promise<void>;
+  createPrototype?: () => void;
   commit: CardScope['commit'];
 };
 
-function CanvasStatus({ editor, readonly, addReference }: { editor: Editor; readonly: boolean; addReference?: (file: File) => void }) {
+function CanvasStatus({ editor, readonly, addReference, createPrototype }: {
+  editor: Editor; readonly: boolean; addReference?: (file: File) => void; createPrototype?: () => void;
+}) {
   const empty = useValue('empty canvas', () => editor.getCurrentPageShapes().length === 0, [editor]);
   return <>
-    <ToolRail editor={editor} readonly={readonly} addReference={addReference} />
+    <ToolRail editor={editor} readonly={readonly} addReference={addReference} createPrototype={createPrototype} />
     {empty && <div className="jz-lean-empty"><h2>Empty board</h2><p>Start with a thought or add a reference.</p></div>}
   </>;
 }
 
-export function BoardCanvas({ board, editor, onMount, readonly, counts, openComments, commit, ideas, roomId, author, focus, showVariants, undo, addReference, ...storeOptions }:
+export function BoardCanvas({ board, editor, onMount, readonly, counts, openComments, commit, ideas, roomId, author, focus, showVariants, undo, addReference, createPrototype, ...storeOptions }:
   CanvasProps & StoreOptions) {
   const [notice, setNotice] = useState('');
   const upload = useMemo(() => addReference && ((file: File, point?: { x: number; y: number }) => {
@@ -139,7 +142,7 @@ export function BoardCanvas({ board, editor, onMount, readonly, counts, openComm
           };
         }} />
     </CardScopeContext.Provider>
-    {editor && <CanvasStatus editor={editor} readonly={readonly} addReference={upload} />}
+    {editor && <CanvasStatus editor={editor} readonly={readonly} addReference={upload} createPrototype={createPrototype} />}
     {notice && <button className="jz-canvas-notice" onClick={() => setNotice('')} role="status">{notice} ×</button>}
   </div>;
 }

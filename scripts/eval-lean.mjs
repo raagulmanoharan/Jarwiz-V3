@@ -46,7 +46,7 @@ const seen = (page, value) => page.getByText(value, { exact: true }).waitFor({ s
 const cards = (page) => page.locator('[data-jz-card]');
 
 async function createText(page, title, body) {
-  await button(page, 'Text card').click();
+  await button(page, 'Write').click();
   await input(page, 'Card title').fill(title);
   await page.locator('.jz-lean-card .ProseMirror').fill(body);
   await button(page, 'Done').click();
@@ -79,13 +79,8 @@ try {
   await a.goto(origin);
   await role(a, 'heading', 'Empty board').waitFor();
   await createText(a, 'Grounding', 'Initial text');
-  await button(a, 'Code card').click();
-  await input(a, 'Card title').fill('Script as source');
-  await input(a, 'Code source').fill('  <script>window.didRun = true</script>\n');
-  await button(a, 'Done').click();
-  await seen(a, '<script>window.didRun = true</script>');
-  assert.equal(await a.evaluate(() => window.didRun), undefined);
-  checkpoint('Canvas creates exactly Text and Code and source stays inert');
+  await createText(a, 'Open questions', 'What should we try first?');
+  checkpoint('Write creates editable notes on the canvas');
   await button(a, 'You').click();
   await input(a, 'Name').fill('Maya');
   await button(a, 'Save').click();

@@ -14,7 +14,7 @@ npm run build:packages
 npm run dev
 ~~~
 
-Open the Vite URL shown in the terminal, normally http://localhost:5173. The existing Vite proxy connects to the Hono server on port 3001. Text, Code, workspace navigation and local conversation stay available if the server is stopped.
+Open the Vite URL shown in the terminal, normally http://localhost:5173. The existing Vite proxy connects to the Hono server on port 3001. Writing, workspace navigation and local conversation stay available if the server is stopped.
 
 For a production build on the same origin, run:
 
@@ -29,7 +29,8 @@ Hosted HTTPS builds require a tldraw license for the deployed domain. Supply it 
 
 ## Work on a board
 
-- **Text** handles notes, lists, checklists and tables through the existing Markdown editor. **Code** preserves source as text. Double-click a card to edit and use **Done** or Ctrl/⌘+Enter to save.
+- **Write** opens the Markdown editor for notes, lists, checklists and tables. Double-click a card to edit and use **Done** or Ctrl/⌘+Enter to save.
+- **Reference** adds images and documents. **Prototype** opens an editable request for a clickable preview in the right-hand Jarwiz chat.
 - **Board chat** stays on the right. A selected card or section can give a request a specific target. Jarwiz also reads relevant work from the board.
 - **Workspace Channel** shows recent team runs across accessible boards in the current workspace, including live progress on the open board. It records assignments, handoffs, failures, and Jarwiz’s decisions.
 - **Comment** opens the card’s threads in the same panel. Replies and resolution history stay with the card’s ID.
@@ -40,7 +41,7 @@ Hosted HTTPS builds require a tldraw license for the deployed domain. Supply it 
 
 Use **OpenAI API key** in the board chat to connect your API project. In a solo board, chat goes to Jarwiz by default while the API is connected. On a team board, use **@Jarwiz** or **Ask Jarwiz** on a card or selected passage. Writing, Research, Design, and Builder have separate prompts, Skills, and model settings. Jarwiz keeps the conversation in one voice and records progress in Workspace Channel.
 
-Try “Expand this idea,” “Research both audiences,” “Make this section more visual,” “Create a clickable prototype,” or “Give me three variations.” Text, checklists, tables, references, and static visuals use Text cards. Generated interactive previews use the Code card's Prototype view. The Reference button and drag and drop accept PNG, JPEG, WebP, PDF, Markdown, and plain text up to 8 MB.
+Try “Expand this idea,” “Research both audiences,” “Make this section more visual,” “Create a clickable prototype,” or “Give me three variations.” The Reference button and drag and drop accept PNG, JPEG, WebP, PDF, Markdown, and plain text up to 8 MB.
 
 Opening **Variations** is personal. **Use this variation** changes the board for everyone. An explicit tweak saves a new revision of the focused variation. Comments remain attached to the exact version family member they discuss. Use **Done** to close the editor after changes are synced.
 
