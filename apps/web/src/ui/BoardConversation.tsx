@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Editor, TLShapeId } from 'tldraw';
 import { useValue } from 'tldraw';
-import { Activity, ArrowLeft, ArrowUp, AtSign, Check, Code2, Link2, MessageSquare, PanelRightClose, Paperclip, Type, X } from 'lucide-react';
+import { ArrowLeft, ArrowUp, AtSign, Check, Code2, Link2, MessageSquare, PanelRightClose, Paperclip, Type, X } from 'lucide-react';
 import {
   CHAT_LIMIT, matchesContent, requestMode, snapshotContent,
   type Author, type BoardDecision, type ChatMessage, type Conversation, type ConversationAction, type IdeationMode, type IdeationView, type Thread,
@@ -9,6 +9,7 @@ import {
 import type { JarwizFocus } from './VariantPanel';
 import { isCard, cardTitle } from '../shapes/leanCards';
 import { readUiDraft, saveUiDraft } from '../boards/conversationStore';
+import { JarwizSpark } from './JarwizSpark';
 
 const DecisionCard = lazy(() => import('./DecisionCard'));
 const ReplyMarkdown = lazy(() => import('./ReplyMarkdown'));
@@ -28,7 +29,6 @@ type ChatProps = {
   busy: boolean;
   problem: string;
   close: () => void;
-  profile?: () => void;
   reveal: (cardId: string) => void;
   act: (action: Action) => Promise<Conversation>;
   invoke: (id: string, details?: { text?: string; mode?: IdeationMode }) => Promise<void>;
@@ -43,28 +43,26 @@ type ChatProps = {
   control: (id: string, action: 'resume' | 'cancel') => Promise<void>;
 };
 
-export function BoardConversation({ comment, onComment, channel, modelControl, ...props }: ChatProps & {
-  comment: CommentView | null; onComment: (next: CommentView | null) => void; channel: React.ReactNode; modelControl?: React.ReactNode;
+export function BoardConversation({ open, comment, onComment, replyStatus, ...props }: ChatProps & {
+  open: boolean; comment: CommentView | null; onComment: (next: CommentView | null) => void; replyStatus?: string;
 }) {
-  const [view, setView] = useState(() => readUiDraft<'chat' | 'channel'>('jz-dock-view', 'chat'));
-  useEffect(() => { if (props.focus) setView('chat'); }, [props.focus]);
-  function select(next: typeof view) { setView(next); saveUiDraft('jz-dock-view', next); }
-  return <aside className="jz-chat" aria-label={comment ? 'Card comments' : view === 'chat' ? 'Board chat' : 'Workspace Channel'}>
-    <header className="jz-chat-head">
-      {comment ? <>
-        <button type="button" className="jz-icon" aria-label="Back to board chat" title="Back to board chat"
-          onClick={() => { select('chat'); onComment(null); }}><ArrowLeft size={16} /></button>
-        <h2>Comments</h2>
-      </> : <nav className="jz-dock-views" aria-label="Right panel">
-        <button type="button" aria-pressed={view === 'chat'} onClick={() => select('chat')}><MessageSquare size={14} aria-hidden />Board chat</button>
-        <button type="button" aria-pressed={view === 'channel'} onClick={() => select('channel')}><Activity size={14} aria-hidden />Workspace Channel</button>
-      </nav>}
-      <button type="button" className="jz-icon" aria-label="Hide chat panel" title="Hide chat panel" onClick={props.close}><PanelRightClose size={16} /></button>
-    </header>
-    {!comment && view === 'chat' && modelControl}
-    {props.problem && <p className="jz-chat-status jz-problem" role="status">{props.problem}</p>}
-    {comment ? <Comments key={comment.cardId} {...props} view={comment} onComment={onComment} />
-      : view === 'chat' ? <Chat {...props} /> : channel}
+  return <aside id="board-chat" className="jz-chat" aria-label={comment ? 'Card comments' : 'Board chat'} hidden={!open}>
+    {open && <>
+      <header className="jz-panel-head">
+        {comment ? <>
+          <button type="button" className="jz-icon" aria-label="Back to board chat" title="Back to board chat"
+            onClick={() => onComment(null)}><ArrowLeft size={16} /></button>
+          <h2>Comments</h2>
+        </> : <>
+          <JarwizSpark size={16} className="jz-panel-symbol" />
+          <h2>Board chat</h2>
+          {replyStatus && <span className="jz-reply-mode">{replyStatus}</span>}
+        </>}
+        <button type="button" className="jz-icon" aria-label="Hide chat panel" title="Hide chat panel" onClick={props.close}><PanelRightClose size={16} /></button>
+      </header>
+      {props.problem && <p className="jz-chat-status jz-problem" role="status">{props.problem}</p>}
+      {comment ? <Comments key={comment.cardId} {...props} view={comment} onComment={onComment} /> : <Chat {...props} />}
+    </>}
   </aside>;
 }
 
@@ -138,7 +136,7 @@ function Composer({ text, change, send, disabled, label, children }: {
 
 const addressing = /^\s*@jarwiz(?:\s|$)/i;
 
-function Chat({ boardId, editor, state, author, disabled, assistant, busy, profile, reveal, act, invoke, room, ideas, focus,
+function Chat({ boardId, editor, state, author, disabled, assistant, busy, reveal, act, invoke, room, ideas, focus,
   consumeFocus, supportsIdeas, askByDefault, solo, research, control }: ChatProps) {
   const key = 'jz-chat-draft:' + boardId;
   const pendingKey = 'jz-chat-pending:' + boardId;
@@ -168,7 +166,7 @@ function Chat({ boardId, editor, state, author, disabled, assistant, busy, profi
     saveUiDraft(key, next);
     setDraft(next);
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focus) return;
     const current = latestDraft.current;
     if ('prompt' in focus) {
@@ -258,8 +256,7 @@ function Chat({ boardId, editor, state, author, disabled, assistant, busy, profi
           disabled={!cards.length} onClick={() => setChoosing((previous) => !previous)}><Paperclip size={16} /></button>
         <button className="jz-quiet jz-ask-target" type="button" title="Ask Jarwiz, the Agent Manager" aria-pressed={toJarwiz}
           onClick={() => update({ ...draft, ask: !toJarwiz })}><AtSign size={15} />Jarwiz</button>
-        {profile ? <button type="button" className="jz-quiet jz-profile-name" onClick={profile} title="Display name">{author.name}</button>
-          : <span className="jz-chat-member-name">{author.name}</span>}
+        <span className="jz-chat-member-name" title={author.name}>{author.name}</span>
       </Composer>
     </div>
   </>;

@@ -15,12 +15,13 @@ import { getLocalTeamRun, setLocalTeamRun, subscribeLocalTeamRuns } from './boar
 import { Presence, SharedCanvas, useSharedBoard, type SharedBoard } from './boards/sharedBoard';
 import { cardTitle, isCard } from './shapes/leanCards';
 import { boardRequest, boardUrl, requestLocalReply } from './lib/boardApi';
-import { Topbar } from './ui/Topbar';
+import { Topbar, ZoomControls } from './ui/Topbar';
 import { ChatGPTConnection, type ChatGPTStatus } from './ui/ChatGPTConnection';
 import { OpenAIKeyConnection } from './ui/OpenAIKeyConnection';
+import { JarwizSettings } from './ui/JarwizSettings';
 import { NameDialog, WorkspaceNavigation } from './ui/WorkspaceNavigation';
 import { BoardConversation, type ChatFocus } from './ui/BoardConversation';
-import { WorkspaceChannel } from './ui/WorkspaceChannel';
+import { WorkspaceChannelPanel } from './ui/WorkspaceChannel';
 import { ShareBoard } from './ui/ShareBoard';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { createCard, findFreeSpot } from './ui/ToolRail';
@@ -32,13 +33,18 @@ const VariantPanel = lazy(() => import('./ui/VariantPanel'));
 type Comment = { cardId: string; threadId?: string; title?: string };
 type Capabilities = { ideation?: boolean; provider?: string; mode: 'api' | 'demo' | 'offline'; chatgpt?: ChatGPTStatus; openai?: { connected: boolean } };
 
-function BoardView({ board, workspace, nav, onNav, link }: { board: Board; workspace: string; nav: boolean; onNav: () => void; link?: SharedLink }) {
+function BoardView({ board, workspace, link, settingsOpen, closeSettings }: {
+  board: Board; workspace: string; link?: SharedLink; settingsOpen: boolean; closeSettings: () => void;
+}) {
+  const chatKey = 'jz-chat-open:' + board.id;
+  const activityKey = 'jz-activity-open:' + board.id;
   const [editor, setEditor] = useState<Editor | null>(null);
   const [rename, setRename] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [profileDialog, setProfileDialog] = useState(false);
   const [profile, setProfile] = useState(getProfile);
-  const [dock, setDock] = useState(() => readUiDraft('jz-chat-open', true));
+  const [chatOpen, setChat] = useState(() => readUiDraft(chatKey, readUiDraft('jz-chat-open', true)));
+  const [activityOpen, setActivity] = useState(() => readUiDraft(activityKey, false));
   const [comment, setComment] = useState<Comment | null>(null);
   const [online, setOnline] = useState(false);
   const [capabilities, setCapabilities] = useState<Capabilities>();
@@ -61,6 +67,7 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
   const disabled = link ? !remote.connected || !online || remote.revoked : local.loading || Boolean(local.error);
   const shown = remote.board ? { ...board, name: remote.board.name } : board;
   const problem = remote.error || local.error || operationError;
+  const replyStatus = capabilities && { api: 'Live replies', demo: 'Demo replies', offline: 'AI offline' }[capabilities.mode];
 
   const refreshCapabilities = useCallback(async (signal?: AbortSignal) => {
     const status = await boardRequest<Capabilities>('/api/capabilities', undefined, signal);
@@ -84,7 +91,14 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
     return counts;
   }, [state.threads]);
 
-  function setDockOpen(value: boolean) { setDock(value); saveUiDraft('jz-chat-open', value); }
+  const setChatOpen = useCallback((value: boolean) => {
+    setChat(value);
+    saveUiDraft(chatKey, value);
+  }, [chatKey]);
+  function setActivityOpen(value: boolean) {
+    setActivity(value);
+    saveUiDraft(activityKey, value);
+  }
   function navigateComment(next: Comment | null) {
     setComment(next);
     const url = new URL(location.href);
@@ -118,17 +132,17 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
     const found = state.threads.find((entry) => entry.id === requested);
     if (found) {
       setComment({ cardId: found.card.cardId, threadId: found.id, title: found.card.title });
-      setDock(true);
+      setChat(true);
     }
   }, [state.threads]);
 
   const openComments = useCallback((id: string, title?: string) => {
     setComment({ cardId: id, title });
-    setDock(true);
+    setChatOpen(true);
     const url = new URL(location.href);
     url.searchParams.delete('thread');
     history.replaceState(null, '', url.href);
-  }, []);
+  }, [setChatOpen]);
 
   const commit = useCallback(async (id: string, expected: CardContent, next: CardContent) => {
     if (!editor) throw new Error('The canvas is opening.');
@@ -262,8 +276,7 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
   }
 
   function askAbout(target: ChatFocus) {
-    setFocus({ ...target }); setDockOpen(true); navigateComment(null);
-    saveUiDraft('jz-dock-view', 'chat');
+    setFocus({ ...target }); setChatOpen(true); navigateComment(null);
   }
 
   useEffect(() => {
@@ -308,9 +321,10 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
       prompt: 'Create a clickable prototype using the ideas and references on this board.',
     }) : undefined,
   };
-  return <div className="jz-board-view">
-    <Topbar board={shown} workspace={workspace} editor={editor} navOpen={nav} onNav={onNav} chatOpen={dock}
-      onChat={() => setDockOpen(!dock)} onShare={() => setSharing(true)} onRename={disabled ? undefined : () => setRename(true)}
+  return <main className="jz-board-view">
+    <Topbar board={shown} workspace={workspace} canShare={Boolean(editor)} chatOpen={chatOpen} activityOpen={activityOpen}
+      onChat={() => setChatOpen(!chatOpen)} onActivity={() => setActivityOpen(!activityOpen)}
+      onShare={() => setSharing(true)} onRename={disabled ? undefined : () => setRename(true)}
       ai={capabilities?.chatgpt && <ChatGPTConnection status={capabilities.chatgpt} busy={busy} onChange={refreshCapabilities} />}
       people={link && editor && remote.board ? <Presence editor={editor} author={remote.board.author} /> : null} />
     <div className="jz-board-body">
@@ -319,24 +333,28 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
           ? <SharedCanvas key={link.room} {...props} room={link.room} author={remote.board.author} onOnline={setOnline} />
           : <div className="jz-board-state" role="status">{remote.error || 'Opening shared board…'}</div>
         : <LocalCanvas {...props} />}
+        {editor && <ZoomControls editor={editor} />}
         {variantPanel && activeRoom && !remote.revoked && <Suspense fallback={<p className="jz-canvas-notice">Opening variations…</p>}><VariantPanel key={variantPanel} room={activeRoom} selected={variantPanel}
           revision={String(remote.board?.version ?? 0)} author={author} close={() => setVariantPanel(undefined)}
           ask={askAbout} comment={openComments} readonly={disabled} /></Suspense>}
       </div>
-      {dock && <BoardConversation boardId={board.id} linkBoardId={link?.room ?? board.id} editor={editor} state={state} author={author} disabled={disabled}
-        assistant={assistant} busy={busy} problem={problem} close={() => setDockOpen(false)} profile={link ? undefined : () => setProfileDialog(true)}
-        reveal={reveal} act={act} invoke={invoke} comment={comment} onComment={navigateComment}
-        room={activeRoom} ideas={ideas} focus={focus} consumeFocus={() => setFocus(undefined)} supportsIdeas={!!supportsIdeas}
-        askByDefault={capabilities?.mode === 'api' && (remote.board?.participants ?? 1) < 2}
-        solo={(remote.board?.participants ?? 1) < 2}
-        research={researchDecision}
-        control={async (id, action) => { if (activeRoom) await boardRequest(boardUrl(activeRoom, '/ideas/task-control'), { id, action }); }}
-        modelControl={capabilities?.openai && window.isSecureContext && <div className="jz-chat-model">
-          <span>{capabilities.mode === 'api' ? 'Live replies' : capabilities.mode === 'demo' ? 'Demo replies' : 'AI offline'}</span>
-          <OpenAIKeyConnection connected={capabilities.openai.connected} busy={busy} onChange={refreshCapabilities} />
-        </div>}
-        channel={<WorkspaceChannel board={shown} state={state} active={teamRun} tasks={ideas.tasks} />} />}
+      <div className="jz-board-docks" hidden={!chatOpen && !activityOpen}>
+        <BoardConversation open={chatOpen} boardId={board.id} linkBoardId={link?.room ?? board.id}
+          editor={editor} state={state} author={author} disabled={disabled} assistant={assistant} busy={busy} problem={problem}
+          close={() => { setChatOpen(false); document.getElementById('board-chat-toggle')?.focus(); }}
+          reveal={reveal} act={act} invoke={invoke} comment={comment} onComment={navigateComment} replyStatus={replyStatus}
+          room={activeRoom} ideas={ideas} focus={focus} consumeFocus={() => setFocus(undefined)} supportsIdeas={!!supportsIdeas}
+          askByDefault={capabilities?.mode === 'api' && (remote.board?.participants ?? 1) < 2}
+          solo={(remote.board?.participants ?? 1) < 2} research={researchDecision}
+          control={async (id, action) => { if (activeRoom) await boardRequest(boardUrl(activeRoom, '/ideas/task-control'), { id, action }); }} />
+        <WorkspaceChannelPanel open={activityOpen} board={shown} state={state} active={teamRun} tasks={ideas.tasks}
+          close={() => { setActivityOpen(false); document.getElementById('workspace-channel-toggle')?.focus(); }} />
+      </div>
     </div>
+    {settingsOpen && <JarwizSettings name={author.name} replyStatus={replyStatus} close={closeSettings}
+      editName={link ? undefined : () => { closeSettings(); setProfileDialog(true); }}
+      connection={capabilities?.openai && window.isSecureContext &&
+        <OpenAIKeyConnection connected={capabilities.openai.connected} busy={busy} onChange={refreshCapabilities} />} />}
     {rename && <NameDialog title="Rename board" label="Board name" initial={shown.name} onClose={() => setRename(false)}
       onSave={async (raw) => {
         const name = checkedName(raw);
@@ -351,7 +369,7 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
       }} />}
     {sharing && <ShareBoard room={link?.room} owner={!link || link.role === 'owner'} share={share}
       revoke={async () => { if (link) await boardRequest(boardUrl(link.room, '/revoke'), {}); }} close={() => setSharing(false)} />}
-  </div>;
+  </main>;
 }
 
 function readInvite() {
@@ -363,7 +381,8 @@ function readInvite() {
 export function App() {
   const board = useSyncExternalStore(subscribeBoards, getActiveBoard);
   const directory = useSyncExternalStore(subscribeDirectory, getDirectory);
-  const [nav, setNav] = useState(() => window.innerWidth >= 1180);
+  const [nav, setNav] = useState(() => readUiDraft('jz-workspaces-open', window.innerWidth > 1140));
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [missing, setMissing] = useState<string | null>(null);
   const [invite, setInvite] = useState(readInvite);
   useEffect(() => {
@@ -412,14 +431,16 @@ export function App() {
 
   return <ErrorBoundary variant="app" label="App">
     <div className="jarwiz-app">
-      <WorkspaceNavigation board={board} open={nav} />
+      <WorkspaceNavigation board={board} open={nav}
+        toggle={() => { setNav(!nav); saveUiDraft('jz-workspaces-open', !nav); }}
+        settings={board && !missing ? () => setSettingsOpen(true) : undefined} />
       {missing || !board ? <div className="jz-board-state"><h1>Board unavailable</h1><button className="jz-button" onClick={() => {
         if (board) openBoard(board.id);
         else history.replaceState(null, '', location.pathname);
         setMissing(null);
       }}>Return to your boards</button></div>
         : <BoardView key={board.id} board={board} workspace={workspace?.name ?? 'Personal workspace'}
-            link={directory.shared[board.id]} nav={nav} onNav={() => setNav((open) => !open)} />}
+            link={directory.shared[board.id]} settingsOpen={settingsOpen} closeSettings={() => setSettingsOpen(false)} />}
       {invite && <NameDialog title="Join board" label="Your name" onSave={join} onClose={() => setInvite(null)} />}
     </div>
   </ErrorBoundary>;

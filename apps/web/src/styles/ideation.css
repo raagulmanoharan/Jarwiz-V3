@@ -1,12 +1,15 @@
-.jz-canvas-shell { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
 .jz-card-branches { margin-right: auto; }
 .jz-card-branches svg, .jz-card-comment svg { flex: none; }
-.jz-card-type:has(svg.lucide-play) { background: #e8eee6; color: #304930; }
+.jz-card-type:has(svg.lucide-play) { background: var(--jz-selection); color: var(--jz-focus); }
 .jz-reference-asset { margin: 6px 0; }
 .jz-reference-asset img { display: block; max-width: 100%; max-height: 320px; object-fit: contain; border-radius: 5px; }
 .jz-reference-asset a { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; }
 .jz-reference-asset figcaption, .jz-idea-visual figcaption { margin-top: 7px; color: var(--jz-ink-500); font-size: 12px; }
-.jz-idea-visual { margin: 8px 0; --spacing: 4px; --color-control-edge: var(--jz-hairline-strong); --color-inset: var(--jz-paper); --color-selected: var(--jz-paper-deep); --color-gray-300: var(--jz-ink-300); --color-gray-400: var(--jz-ink-500); }
+.jz-idea-visual {
+  margin: 8px 0; --spacing: 4px; --color-control-edge: var(--jz-hairline-strong); --color-inset: var(--jz-paper);
+  --color-selected: var(--jz-paper-deep); --color-gray-300: var(--jz-ink-300); --color-gray-400: var(--jz-ink-500);
+  --color-text-primary: var(--jz-ink-900); --color-text-secondary: var(--jz-ink-700);
+}
 .jz-idea-visual .wf { color: var(--jz-ink-700); font-family: var(--jz-font-ui); }
 .jz-prototype-view { display: flex; flex-direction: column; height: 100%; min-height: 150px; gap: 6px; }
 .jz-prototype-tools { display: flex; align-items: center; color: var(--jz-ink-500); font-size: 11px; gap: 3px; }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { LayoutDashboard } from 'lucide-react';
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite';
 import {
   TldrawEditor, HandTool, SelectTool, ZoomTool, defaultOverlayUtils, useValue,
@@ -60,7 +61,10 @@ function CanvasStatus({ editor, readonly, addReference, createPrototype }: {
   const empty = useValue('empty canvas', () => editor.getCurrentPageShapes().length === 0, [editor]);
   return <>
     <ToolRail editor={editor} readonly={readonly} addReference={addReference} createPrototype={createPrototype} />
-    {empty && <div className="jz-lean-empty"><h2>Empty board</h2><p>Start with a thought or add a reference.</p></div>}
+    {empty && <div className="jz-lean-empty">
+      <span className="jz-empty-icon"><LayoutDashboard size={20} aria-hidden /></span>
+      <h2>Empty board</h2><p>Start with a thought or add a reference.</p>
+    </div>}
   </>;
 }
 

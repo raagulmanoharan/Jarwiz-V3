@@ -1,7 +1,7 @@
 /**
  * Theme store — flips `<html data-theme>` so tokens.css can re-skin the whole
- * surface from one CSS variable swap. Default is dark (Flora-aligned night
- * canvas); light is preserved as a toggle. Persists across reloads.
+ * surface from one CSS variable swap. Defaults to dark and persists the
+ * selected appearance across reloads.
  *
  * Boot order matters: `applyStoredTheme()` runs from main.tsx *before* React
  * renders so we don't get a light→dark flash on first paint.

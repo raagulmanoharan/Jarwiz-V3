@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Activity, PanelRightClose } from 'lucide-react';
 import { recentTeamRuns, teamNames, type ActiveTeamRun, type Conversation, type IdeationTask, type TeamEvent, type TeamRun } from '@jarwiz/shared';
 import { getBoards, subscribeBoards, type Board } from '../boards/boardStore';
 import { readConversation } from '../boards/conversationStore';
@@ -29,7 +30,24 @@ const runLabels: Record<TeamRun['status'], string> = {
   failed: 'Needs retry',
 };
 
-export function WorkspaceChannel({ board, state, active, tasks }: { board: Board; state: Conversation; active?: ActiveTeamRun; tasks?: IdeationTask[] }) {
+type ChannelProps = { board: Board; state: Conversation; active?: ActiveTeamRun; tasks?: IdeationTask[] };
+
+export function WorkspaceChannelPanel({ open, close, ...props }: ChannelProps & { open: boolean; close: () => void }) {
+  return <aside id="workspace-channel" className="jz-channel-panel" aria-label="Workspace Channel" hidden={!open}>
+    {open && <>
+      <header className="jz-panel-head">
+        <Activity size={15} className="jz-panel-symbol" aria-hidden />
+        <h2>Workspace Channel</h2>
+        <button type="button" className="jz-icon" aria-label="Hide Workspace Channel" title="Hide Workspace Channel" onClick={close}>
+          <PanelRightClose size={16} />
+        </button>
+      </header>
+      <WorkspaceChannel {...props} />
+    </>}
+  </aside>;
+}
+
+function WorkspaceChannel({ board, state, active, tasks }: ChannelProps) {
   const boards = useSyncExternalStore(subscribeBoards, getBoards);
   const directory = useSyncExternalStore(subscribeDirectory, getDirectory);
   const workspace = workspaceFor(board.id, directory);

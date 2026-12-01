@@ -45,7 +45,7 @@ function inspect(page) {
 }
 async function send(page, text) {
   await field(page, 'Board message').fill(text);
-  await field(page, 'Board message').press('Enter');
+  await button(page, 'Send message').click();
 }
 async function check(context, room, condition) {
   const deadline = Date.now() + 14000;
@@ -126,12 +126,15 @@ try {
   assert.deepEqual(await tools.getByRole('button').allTextContents(), ['', '', 'Write', 'Reference', 'Prototype']);
   const composer = field(a, 'Board message');
   await composer.fill('Keep this draft while I check the activity.');
-  await button(a, 'Workspace Channel').click();
+  await button(a, 'Toggle Workspace Channel').click();
+  await button(a, 'Hide chat panel').click();
   await button(tools, 'Create prototype').click();
   assert.equal(await composer.inputValue(), 'Keep this draft while I check the activity.');
+  await button(a, 'Hide Workspace Channel').click();
   await composer.clear();
   await button(tools, 'Create prototype').click();
-  assert.equal(await composer.inputValue(), 'Create a clickable prototype using the ideas and references on this board.');
+  const starter = 'Create a clickable prototype using the ideas and references on this board.';
+  await a.waitForFunction((text) => document.querySelector('textarea[aria-label="Board message"]')?.value === text, starter);
   assert.equal(await card(a, 'Booking prototype').count(), 0);
   await composer.press('Enter');
   await see(a, 'Demo prototype ready. Try the booking flow on the canvas.');
@@ -178,6 +181,7 @@ try {
   await button(a, 'Back to board chat').click();
   await button(panel, 'Close variations').click();
   await button(a, 'Ask Jarwiz about Guided flow').click();
+  await a.locator('.jz-draft-reference').getByText('Guided flow', { exact: true }).waitFor();
   await send(a, 'Tweak the booking button.');
   const latest = await check(owner, room, ({ ideation }) => ideation.tasks.some((task) => task.request === 'Tweak the booking button.' && task.status === 'completed'));
   const current = latest.ideation.families[familyId];

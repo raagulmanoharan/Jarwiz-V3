@@ -29,17 +29,20 @@ Hosted HTTPS builds require a tldraw license for the deployed domain. Supply it 
 
 ## Work on a board
 
+The shell uses the named CSS properties from the supplied design brief. [Linear tokens](apps/web/src/styles/linear-tokens.css)
+
 - **Write** opens the Markdown editor for notes, lists, checklists and tables. Double-click a card to edit and use **Done** or Ctrl/⌘+Enter to save.
 - **Reference** adds images and documents. **Prototype** opens an editable request for a clickable preview in the right-hand Jarwiz chat.
-- **Board chat** stays on the right. A selected card or section can give a request a specific target. Jarwiz also reads relevant work from the board.
-- **Workspace Channel** shows recent team runs across accessible boards in the current workspace, including live progress on the open board. It records assignments, handoffs, failures, and Jarwiz’s decisions.
+- The collapsible sidebar holds workspaces, boards, and **Jarwiz settings**.
+- **Chat** opens the conversation beside the canvas. A selected card or section can give a request a specific target. Jarwiz also reads relevant work from the board.
+- **Activity** opens the **Workspace Channel** beside chat. It records assignments, handoffs, failures, and Jarwiz’s decisions across accessible boards in the workspace. Both panels can collapse independently and remember their state per board in the browser tab.
 - **Comment** opens the card’s threads in the same panel. Replies and resolution history stay with the card’s ID.
 - The first ideation task, variation, or upload saves the board to the server. **Share** creates a collaborator invitation. The owner can revoke guest access. tldraw sync shares the canvas and Tiptap with Yjs shares text edits.
 - **Import legacy backup** in Workspaces adds older boards. Existing browser boards are converted in place in the directory and copied into a new IndexedDB database. Unsupported visuals remain available through **Download legacy board**. The lean app renders text and source from those boards without loading the legacy runtimes.
 
 ## Ask Jarwiz
 
-Use **OpenAI API key** in the board chat to connect your API project. In a solo board, chat goes to Jarwiz by default while the API is connected. On a team board, use **@Jarwiz** or **Ask Jarwiz** on a card or selected passage. Writing, Research, Design, and Builder have separate prompts, Skills, and model settings. Jarwiz keeps the conversation in one voice and records progress in Workspace Channel.
+Open **OpenAI API key** in **Jarwiz settings** to connect your API project. In a solo board, chat goes to Jarwiz by default while the API is connected. On a team board, use **@Jarwiz** or **Ask Jarwiz** on a card or selected passage. Writing, Research, Design, and Builder have separate prompts, Skills, and model settings. Jarwiz keeps the conversation in one voice and records progress in Workspace Channel.
 
 Try “Expand this idea,” “Research both audiences,” “Make this section more visual,” “Create a clickable prototype,” or “Give me three variations.” The Reference button and drag and drop accept PNG, JPEG, WebP, PDF, Markdown, and plain text up to 8 MB.
 
