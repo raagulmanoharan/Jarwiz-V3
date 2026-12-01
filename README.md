@@ -1,136 +1,77 @@
 # Jarwiz
 
-**Hand it a goal. Get back a board — not a chat.**
+Jarwiz is a desktop web canvas for developing ideas together. Write a thought, ask Jarwiz to expand it, work through a decision, and try a visual or clickable prototype. Open a variation branch when you want to explore alternatives. The board holds the team's context and chosen work.
 
-Jarwiz is an infinite canvas where AI is your collaborator, not a chatbot in a
-sidebar. Type a subject or hand it a goal and it researches the live web, runs
-real thinking frameworks (SWOT, Effort–Impact, competitive analysis, risk,
-personas, 5 Whys…), and lays the answer out as a **board of cards you can move,
-refine, and connect** — every artifact live, right where you're working.
+[Ideation canvas plan](docs/IDEATION-CANVAS-PLAN.md) · [Verification](docs/IDEATION-VALIDATION.md) · [Hosted setup](docs/IDEATION-DEPLOYMENT.md)
 
-Built for founders, product managers, and strategists. Open source (MIT) and
-runs in your browser.
+## Run locally
 
-**[▶ Try the live demo](https://raagulmanoharan.github.io/Jarwiz-V3/)** · [Marketing site](https://raagulmanoharan.github.io/Jarwiz-V3/)
+Use Node 22.13 or later. This checkout was validated on Node 24.
 
-![A finished Jarwiz board — a SWOT of Figma with a TOWS strategy table and a strategic verdict](site/assets/example-board.png)
-
-## Monorepo layout
-
-```
-apps/web         Canvas app — Vite + React + tldraw 5.1, custom card shapes, agent presence layer
-apps/server      Thin agent server — link previews, SSE agent runs, holds API keys
-packages/shared  @jarwiz/shared — the agent wire protocol and agent registry (single source of truth)
-docs/            VISION, ARCHITECTURE, ROADMAP, DESIGN + the pivot specs
-```
-
-## Quickstart
-
-Requires **Node ≥ 20.12** (developed on 22) — the server reads your `.env` via
-`process.loadEnvFile`, added in 20.12.
-
-```sh
-git clone https://github.com/raagulmanoharan/Jarwiz-V3.git
-cd Jarwiz-V3
-npm install
+~~~sh
+npm ci
+npm run build:packages
 npm run dev
-```
+~~~
 
-Open **http://localhost:5173**. The web app proxies `/api` to the server on
-:3001 — `npm run dev` starts both together with HMR.
+Open the Vite URL shown in the terminal, normally http://localhost:5173. The existing Vite proxy connects to the Hono server on port 3001. Text, Code, workspace navigation and local conversation stay available if the server is stopped.
 
-That's it — **the whole app works out of the box with no API key** (you'll see a
-"Demo mode" badge; agents reply with high-quality scripted output so every flow
-is demoable).
+For a production build on the same origin, run:
 
-### Turning on live AI
+~~~sh
+npm run build
+npm start
+~~~
 
-For real Claude responses, **add an Anthropic API key** — that one key powers
-everything (asks, deep web research, Autopilot, the Thinking Machines,
-clustering, diagrams). Web search uses Anthropic's built-in `web_search` tool,
-so nothing else is needed.
+The server serves the built client and API on port 3001. When hosting for a team, put it behind your private HTTPS ingress, set the exact browser origin in JARWIZ_ORIGIN, and point JARWIZ_BOARD_DIR at durable storage. Run one server process per storage directory. See the example environment settings in [apps/server/.env.example](apps/server/.env.example).
 
-```sh
-cp apps/server/.env.example apps/server/.env
-# edit apps/server/.env → ANTHROPIC_API_KEY=sk-ant-...
-```
+Hosted HTTPS builds require a tldraw license for the deployed domain. Supply it as `VITE_TLDRAW_LICENSE_KEY` at build time. The Render Blueprint prompts for this setting during deployment and enables demo replies.
 
-Get a key at [console.anthropic.com](https://console.anthropic.com/). The key
-lives only on the server — the browser never sees it.
+## Work on a board
 
-> **No key handy?** If you have the Claude Code `claude` CLI installed and
-> signed in, the server uses it as a keyless "sidecar" for real output
-> automatically — a dev convenience, never required.
+- **Text** handles notes, lists, checklists and tables through the existing Markdown editor. **Code** preserves source as text. Double-click a card to edit and use **Done** or Ctrl/⌘+Enter to save.
+- **Board chat** stays on the right. A selected card or section can give a request a specific target. Jarwiz also reads relevant work from the board.
+- **Workspace Channel** shows recent team runs across accessible boards in the current workspace, including live progress on the open board. It records assignments, handoffs, failures, and Jarwiz’s decisions.
+- **Comment** opens the card’s threads in the same panel. Replies and resolution history stay with the card’s ID.
+- The first ideation task, variation, or upload saves the board to the server. **Share** creates a collaborator invitation. The owner can revoke guest access. tldraw sync shares the canvas and Tiptap with Yjs shares text edits.
+- **Import legacy backup** in Workspaces adds older boards. Existing browser boards are converted in place in the directory and copied into a new IndexedDB database. Unsupported visuals remain available through **Download legacy board**. The lean app renders text and source from those boards without loading the legacy runtimes.
 
-Check which mode you're in: `curl http://localhost:3001/api/capabilities`
-→ `{"live":true,"mode":"api"}` (or `"sidecar"` / demo `{"live":false}`).
+## Ask Jarwiz
 
-### Optional extras
+Use **OpenAI API key** in the board chat to connect your API project. In a solo board, chat goes to Jarwiz by default while the API is connected. On a team board, use **@Jarwiz** or **Ask Jarwiz** on a card or selected passage. Writing, Research, Design, and Builder have separate prompts, Skills, and model settings. Jarwiz keeps the conversation in one voice and records progress in Workspace Channel.
 
-Everything below is optional — Jarwiz runs without any of it. See
-[`apps/server/.env.example`](apps/server/.env.example) for the full list of
-knobs; the ones most people ask about:
+Try “Expand this idea,” “Research both audiences,” “Make this section more visual,” “Create a clickable prototype,” or “Give me three variations.” Text, checklists, tables, references, and static visuals use Text cards. Generated interactive previews use the Code card's Prototype view. The Reference button and drag and drop accept PNG, JPEG, WebP, PDF, Markdown, and plain text up to 8 MB.
 
-- **Watched-video cards** — install `yt-dlp` and `ffmpeg` (on your PATH) and
-  dropping a video URL pulls captions *and* samples real frames Jarwiz can
-  watch. Without them, video gracefully falls back to captions only.
-- **PDF OCR** works out of the box — the bundled `eng.traineddata` (Tesseract)
-  ships in the repo, no extra download.
+Opening **Variations** is personal. **Use this variation** changes the board for everyone. An explicit tweak saves a new revision of the focused variation. Comments remain attached to the exact version family member they discuss. Use **Done** to close the editor after changes are synced.
 
-### Try it in 60 seconds
+Your OpenAI API project pays for API usage. Jarwiz keeps the connected key in memory for this browser for up to eight hours. Use **Disconnect** to end the connection. Reconnect after an app restart to resume any interrupted tasks. A labeled demo is available without a provider key.
 
-1. Answer "What are you working on?" (or skip) — drops you onto a board.
-2. Drag out a few sticky notes (`n`) or a doc (`d`), or paste a link / drop a PDF.
-3. Select 3+ stickies → **✦ Refine ▾ → Cluster & summarise** to watch them sort
-   into named themes with a summary doc.
-4. Select any card → use the bottom prompt bar's starter chips, or **Refine ▾ →
-   Make a flowchart**. Watch the agent's cursor build it live on the board.
+[OpenAI API keys](https://platform.openai.com/api-keys) · [Provider setup](apps/server/.env.example)
 
-## Other scripts
+## Project Kanban
 
-```sh
-npm run build       # build all workspaces
-npm run typecheck   # tsc --noEmit across all workspaces
-```
+Use **Import legacy backup** in Workspaces to open [Jarwiz Project Kanban](docs/jarwiz-project-kanban.json). Each task is an editable Text card you can move between columns. The board tracks the lean foundation and the ideation implementation, including prompt and hosted evaluation gates.
 
-## Read the spec
+## Checks
 
-Start at the docs index — **[docs/README.md](docs/README.md)** — which ties
-together everything below:
+~~~sh
+npm run typecheck
+npm run build
+npm test
+JARWIZ_CHROMIUM=/path/to/chromium npm run test:ideation
+~~~
 
-- [docs/VISION.md](docs/VISION.md) — what Jarwiz is and why presence is the product
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system design, agent runtime, wire protocol
-- [docs/DECISIONS.md](docs/DECISIONS.md) — the running decision log (what we chose and why)
-- [docs/HISTORY.md](docs/HISTORY.md) — conversation / session history, milestone by milestone
-- [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/BIG-ROCKS.md](docs/BIG-ROCKS.md) — the plan and the priorities
-- [CLAUDE.md](CLAUDE.md) — working notes / conventions for the codebase
+The tests exercise the Manager’s tool contracts, scoped changes, provider citations, and variation behavior. `test:ideation` runs a two-browser session with demo outputs and verifies persistence after a restart. With a configured `ANTHROPIC_API_KEY`, run `JARWIZ_LIVE_PROMPT_EVAL=1 npm run test:prompt` to also evaluate real model responses.
 
-## Contributing
+To run those evals against a deployed instance, set `JARWIZ_PROMPT_EVAL_URL` to its URL and run `npm run test:prompt`. Supply `JARWIZ_PROMPT_EVAL_API_KEY` through your environment to run them with an OpenAI API key session. The runner disconnects that session after the evals.
 
-Contributions are welcome. A few notes to keep the codebase coherent:
+For browser checks, install Chromium with npx playwright install chromium, or set JARWIZ_CHROMIUM to an existing browser executable. Start the app with JARWIZ_CHAT_DEMO=1 and run:
 
-- Run `npm run typecheck` (web + server) before opening a PR — the web app also
-  typechecks as part of `npm run build`.
-- After changing anything in `packages/shared/src`, rebuild it so `dist/`
-  regenerates: `npm run build --workspace=packages/shared`.
-- Match the house style: design tokens over magic values (`--jz-*`), the `jz-`
-  CSS class prefix, and agent identity colors from
-  `packages/shared/src/agents.ts` (the single source). Motion cites a token and
-  honors `prefers-reduced-motion`.
-- Conventions and architecture live in [CLAUDE.md](CLAUDE.md) and
-  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+~~~sh
+npm run test:e2e
+npm run test:migration
+~~~
 
-Open an issue to discuss anything substantial before a large PR.
+The browser checks use a clean profile and two invited collaborators. After building, JARWIZ_TEST_MANAGED=1 npm run test:e2e launches an isolated production server and exercises restart recovery. Use a scratch JARWIZ_BOARD_DIR when testing sharing. JARWIZ_TEST_URL overrides the default dev URL.
 
-## License
-
-[MIT](LICENSE) © Raagul Manoharan. Use it, fork it, ship it.
-
-## Troubleshooting
-
-- **Port already in use?** Web is 5173, server is 3001. Stop whatever's holding
-  them, or set `PORT` in `apps/server/.env` (the Vite proxy expects 3001).
-- **Fresh checkout typecheck errors referencing `@jarwiz/shared`?** Rebuild the
-  shared package so `dist/` exists: `npm run build --workspace=packages/shared`.
-- **PDF text/OCR:** the bundled `eng.traineddata` (Tesseract) ships in the repo,
-  so dropped PDFs are read without any extra download.
+The product scope and SDK decisions are in the [lean pivot plan](docs/LEAN-PIVOT-PLAN.md).

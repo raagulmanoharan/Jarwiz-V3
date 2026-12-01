@@ -1,5 +1,6 @@
+import { useRef } from 'react';
 import { createShapeId, useValue, type Editor, type TLShapeId } from 'tldraw';
-import { Code2, Hand, MousePointer2, Type } from 'lucide-react';
+import { Code2, Hand, MousePointer2, Paperclip, Type } from 'lucide-react';
 import type { CardContent, LeanCardType } from '@jarwiz/shared';
 import { CODE_CARD_SIZE, DOC_CARD_SIZE, type CodeCardShape, type DocCardShape } from '../shapes/leanCards';
 import { bringIntoView } from './bringIntoView';
@@ -45,7 +46,8 @@ export function createCard(editor: Editor, type: LeanCardType, content?: CardCon
   return id;
 }
 
-export function ToolRail({ editor, readonly }: { editor: Editor; readonly: boolean }) {
+export function ToolRail({ editor, readonly, addReference }: { editor: Editor; readonly: boolean; addReference?: (file: File) => void }) {
+  const input = useRef<HTMLInputElement>(null);
   const tool = useValue('current tool', () => editor.getCurrentToolId(), [editor]);
   return <div className="jz-lean-tools" role="group" aria-label="Canvas tools">
     <button className="jz-tool" type="button" aria-pressed={tool === 'select'} aria-label="Select" title="Select (V)"
@@ -57,5 +59,9 @@ export function ToolRail({ editor, readonly }: { editor: Editor; readonly: boole
       onClick={() => createCard(editor, 'doc-card')}><Type size={17} />Text</button>
     <button className="jz-tool jz-tool-label" type="button" aria-label="Code card" disabled={readonly}
       onClick={() => createCard(editor, 'code-card')}><Code2 size={17} />Code</button>
+    {addReference && <><input type="file" ref={input} hidden accept="image/png,image/jpeg,image/webp,.txt,.md,.markdown,.pdf"
+      onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) addReference(file); }} />
+      <button className="jz-tool jz-tool-label" type="button" aria-label="Add reference" title="Add reference" disabled={readonly}
+        onClick={() => input.current?.click()}><Paperclip size={16} /><span>Reference</span></button></>}
   </div>;
 }

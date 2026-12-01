@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   HTMLContainer, resizeBox, stopEventPropagation, useEditor, useIsEditing, useValue,
   type RecordProps, type TLResizeInfo, type TLShape,
 } from 'tldraw';
-import { Check, Code2, Copy, MessageSquare, Pencil, Type, X } from 'lucide-react';
+import { Check, Code2, Copy, GitBranch, MessageSquare, Pencil, Play, Sparkles, Type, X } from 'lucide-react';
 import { CARD_BODY_LIMIT, snapshotContent, leanCardProps, matchesContent, type CardContent, type CodeCardProps, type TextCardProps } from '@jarwiz/shared';
 import { CardShapeUtil } from './CardShapeUtil';
 import { CARD_RADIUS, roundedRectPath } from './cardGeometry';
@@ -12,6 +12,10 @@ import { DocMarkdown } from '../ui/DocMarkdown';
 import { RichDocEditor } from '../ui/RichDocEditor';
 import { docHasSpecialSyntax } from '../ui/docBridge';
 import { useCardScope } from './cardScope';
+import { IdeaAttachments, PrototypePreview } from '../ui/IdeaContent';
+import { trail } from '@jarwiz/chopin/trail';
+
+const SharedTextEditor = lazy(() => import('../ui/SharedTextEditor').then(({ SharedTextEditor }) => ({ default: SharedTextEditor })));
 
 export type DocCardProps = TextCardProps;
 
@@ -21,7 +25,7 @@ export type LeanCard = DocCardShape | CodeCardShape;
 export const DOC_CARD_SIZE = { w: 360, h: 192 };
 export const CODE_CARD_SIZE = { w: 390, h: 218 };
 
-export function isCard(shape: TLShape | undefined): shape is LeanCard {
+export function isCard(shape: TLShape | null | undefined): shape is LeanCard {
   return shape?.type === 'doc-card' || shape?.type === 'code-card';
 }
 
@@ -73,9 +77,32 @@ function CardBody({ shape }: { shape: LeanCard }) {
   const [feedback, setFeedback] = useState('');
   const [copied, setCopied] = useState(false);
   const applied = typeof shape.meta.jzAppliedAt === 'number' && Date.now() - shape.meta.jzAppliedAt < 3500;
+  const family = scope.ideas?.families[shape.id];
+  const variant = family?.chosen;
+  const variantId = variant?.id ?? shape.id;
+  const mark = variant?.highlights?.revision === variant?.revision ? variant?.highlights : undefined;
+  const cardRef = useRef<HTMLElement>(null);
+  const [changed, setChanged] = useState(false);
+  useEffect(() => {
+    const element = cardRef.current;
+    if (!element || !mark) { setChanged(false); return; }
+    const key = 'jz-seen:' + scope.boardId + ':' + variantId + ':' + mark.revision;
+    try { if (sessionStorage.getItem(key)) return; } catch { /* Mark remains local. */ }
+    const marks = trail(() => setChanged(false));
+    marks.add([key]);
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      marks.saw([key]); setChanged(true);
+      try { sessionStorage.setItem(key, '1'); } catch { /* Mark remains local. */ }
+      observer.disconnect();
+    });
+    observer.observe(element);
+    return () => { observer.disconnect(); marks.dispose(); setChanged(false); };
+  }, [mark?.revision, variantId, scope.boardId]);
   const code = shape.type === 'code-card';
-  const count = scope.counts.get(shape.id) ?? 0;
-  const title = cardTitle(shape);
+  const count = scope.counts.get(variantId) ?? 0;
+  const title = variant?.title ?? cardTitle(shape);
+  function closeEditor() { editor.setEditingShape(null); editor.focus(); }
 
   async function toggleTask(line: number, checked: boolean) {
     const expected = snapshotContent(shape);
@@ -84,47 +111,57 @@ function CardBody({ shape }: { shape: LeanCard }) {
     if (!source || !/^- \[[ xX]\]/.test(source)) return;
     lines[line] = source.replace(/^- \[[ xX]\]/, checked ? '- [x]' : '- [ ]');
     try {
-      await scope.commit(shape.id, expected, { ...expected, text: lines.join('\n') });
+      await scope.commit(variantId, expected, { ...expected, text: lines.join('\n') });
       setFeedback('');
     } catch (error) { setFeedback(error instanceof Error ? error.message : String(error)); }
   }
 
   return (
     <section className={'jz-lean-card' + (code ? ' jz-lean-code' : '') + (selected ? ' is-selected' : '')}
-      aria-label={title} data-jz-card={shape.id}>
+      aria-label={title} data-jz-card={shape.id} data-variant={variantId} ref={cardRef}>
       <header className="jz-lean-card-head">
-        <span className="jz-card-type" aria-label={code ? 'Code card' : 'Text card'}>{code ? <Code2 size={16} /> : <Type size={16} />}</span>
+        <span className="jz-card-type" aria-label={variant?.prototype ? 'Prototype card' : code ? 'Code card' : 'Text card'}>{variant?.prototype ? <Play size={16} /> : code ? <Code2 size={16} /> : <Type size={16} />}</span>
         <span className="jz-lean-card-title">{title}</span>
         {!editing && <div className="jz-card-mini-actions" onPointerDown={stopEventPropagation}>
-          <button className="jz-icon" type="button" aria-label={'Edit ' + title} title="Edit card"
-            disabled={scope.readonly} onClick={() => { editor.setCurrentTool('select'); editor.select(shape.id); editor.setEditingShape(shape.id); }}><Pencil size={14} /></button>
-          {code && <button className="jz-icon" type="button" aria-label={'Copy code from ' + title} title="Copy code"
+          {scope.focus && <button className="jz-icon" type="button" aria-label={'Ask Jarwiz about ' + title} title="Ask Jarwiz"
+            onClick={() => scope.focus?.({ id: variantId, title })}><Sparkles size={14} /></button>}
+          {!variant?.prototype && <button className="jz-icon" type="button" aria-label={'Edit ' + title} title="Edit card"
+            disabled={scope.readonly} onClick={() => { editor.setCurrentTool('select'); editor.select(shape.id); editor.setEditingShape(shape.id); }}><Pencil size={14} /></button>}
+          {code && !variant?.prototype && <button className="jz-icon" type="button" aria-label={'Copy code from ' + title} title="Copy code"
             onClick={async () => {
               try { await navigator.clipboard.writeText(shape.props.text); setCopied(true); }
               catch { setFeedback('Clipboard access is unavailable.'); }
             }}>{copied ? <Check size={14} /> : <Copy size={14} />}</button>}
         </div>}
       </header>
-      {editing ? <CardEditor shape={shape} /> : <>
+      {editing && !variant?.prototype ? (scope.room && scope.author && !code
+        ? <Suspense fallback={<p className="jz-inline-hint">Opening shared text…</p>}><SharedTextEditor key={variantId} room={scope.room} variant={variantId} title={shape.props.title} author={scope.author}
+          close={closeEditor} ask={scope.focus && ((selection) => { closeEditor(); scope.focus?.({ id: variantId, title, selection }); })} /></Suspense>
+        : <CardEditor key={variantId} shape={shape} variant={variantId} />) : <>
         <div className="jz-lean-card-body" onWheel={(event) => {
           const target = event.currentTarget;
           if (!event.ctrlKey && !event.metaKey && (target.scrollHeight > target.clientHeight || code)) event.stopPropagation();
         }}>
-          {shape.props.text
+          {variant?.prototype && scope.room ? <PrototypePreview key={variantId} room={scope.room} id={variant.prototype} title={title}
+            onExpand={() => scope.showVariants?.(variantId)} /> : shape.props.text
             ? code ? <pre><code>{shape.props.text}</code></pre>
               : <DocMarkdown content={shape.props.text} onToggleTask={scope.readonly ? undefined : toggleTask} />
-            : <span className="jz-inline-hint">{code ? 'Double-click to add code' : 'Double-click to write'}</span>}
+            : !variant?.assets?.length && !variant?.visual && <span className="jz-inline-hint">{code ? 'Double-click to add code' : 'Double-click to write'}</span>}
+          {scope.room && variant && <IdeaAttachments room={scope.room} variant={variant} />}
         </div>
         <footer className="jz-lean-card-foot">
-          {shape.type === 'code-card' && shape.props.language && <span>{shape.props.language}</span>}
+          {scope.showVariants && <button className="jz-card-comment jz-card-branches" type="button" aria-label={'Show variations for ' + title}
+            onPointerDown={stopEventPropagation} onClick={() => scope.showVariants?.(variantId)}><GitBranch size={14} />{family?.count ? `${family.count} ${family.count === 1 ? 'variation' : 'variations'}` : 'Variations'}</button>}
+          {mark && scope.undo && <button className="jz-quiet" type="button" onPointerDown={stopEventPropagation}
+            onClick={() => void scope.undo?.(variantId, mark.revision).catch((error) => setFeedback(error.message))}>Undo update</button>}
           <button type="button" className="jz-card-comment" aria-label={'Comments on ' + title}
-            onPointerDown={stopEventPropagation} onClick={() => scope.openComments(shape.id)}>
+            onPointerDown={stopEventPropagation} onClick={() => scope.openComments(variantId, title)}>
             <MessageSquare size={13} />{count > 0 ? count + (count === 1 ? ' thread' : ' threads') : 'Comment'}
           </button>
         </footer>
         {feedback && <span className="jz-card-problem" role="alert">{feedback}</span>}
       </>}
-      {applied && <span className="jz-applied-flash" key={String(shape.meta.jzAppliedAt)} aria-hidden />}
+      {(applied || changed) && <span className="jz-applied-flash" key={String(shape.meta.jzAppliedAt)} aria-hidden />}
     </section>
   );
 }
@@ -133,11 +170,11 @@ const formats = [
   ['bold', 'Bold'], ['italic', 'Italic'], ['bullets', 'List'], ['checklist', 'Checklist'], ['table', 'Table'],
 ] as const;
 
-function CardEditor({ shape }: { shape: LeanCard }) {
+function CardEditor({ shape, variant }: { shape: LeanCard; variant: string }) {
   const editor = useEditor();
   const scope = useCardScope();
   const code = shape.type === 'code-card';
-  const key = 'jz-card-draft:' + scope.boardId + ':' + shape.id;
+  const key = 'jz-card-draft:' + scope.boardId + ':' + variant;
   const base = useRef(snapshotContent(shape));
   const [draft, setDraft] = useState<CardContent>(() => {
     try {
@@ -172,7 +209,7 @@ function CardEditor({ shape }: { shape: LeanCard }) {
     if (matchesContent(base.current, next)) { close(); return; }
     setSaving(true);
     setError('');
-    try { await scope.commit(shape.id, base.current, next); close(); }
+    try { await scope.commit(variant, base.current, next); close(); }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setSaving(false); }
   }
   return (

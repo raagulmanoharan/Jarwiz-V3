@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { selectionText } from './ideation.js';
 import { CARD_BODY_LIMIT, TITLE_LIMIT, CARD_TYPES } from './leanCards.js';
 import { teamActivitySchema, type ActiveTeamRun, type TeamEvent, type TeamRun } from './team.js';
 
@@ -13,7 +14,7 @@ export type Author = z.infer<typeof authorSchema>;
 export const assistant: Author = { id: 'jarwiz', name: 'Jarwiz', kind: 'assistant' };
 const messageText = z.string().trim().min(1).max(CHAT_LIMIT);
 const point = z.object({ x: z.number().min(-1e7).max(1e7), y: z.number().min(-1e7).max(1e7) });
-const reference = z.object({ cardId: shapeId, title: z.string().max(TITLE_LIMIT) });
+export const reference = z.object({ cardId: shapeId, title: z.string().max(TITLE_LIMIT) });
 export type CardReference = z.infer<typeof reference>;
 const content = {
   title: z.string().max(TITLE_LIMIT),
@@ -31,7 +32,7 @@ export type Reply = z.infer<typeof replySchema>;
 export type Proposal = z.infer<typeof proposalSchema>;
 const newMessage = z.object({ id: operationId, author: authorSchema, text: messageText, at: z.string().max(40) });
 const chatMessage = newMessage.extend({
-  reference: reference.optional(), ask: z.boolean().optional(), replyTo: operationId.optional(),
+  reference: reference.optional(), selection: selectionText.optional(), ask: z.boolean().optional(), replyTo: operationId.optional(),
   proposal: proposalSchema.optional(),
   applied: z.object({ cardId: shapeId, author: authorSchema, at: z.string().max(40) }).optional(),
   turnError: z.string().max(350).optional(),
@@ -69,7 +70,7 @@ export function recentTeamRuns(state: Conversation, active?: ActiveTeamRun): Tea
 
 const id = { id: operationId };
 export const actionSchema = z.discriminatedUnion('type', [
-  z.object({ ...id, type: z.literal('message'), text: messageText, ask: z.boolean(), cardId: shapeId.optional() }),
+  z.object({ ...id, type: z.literal('message'), text: messageText, ask: z.boolean(), cardId: shapeId.optional(), selection: selectionText.optional() }),
   z.object({ ...id, type: z.literal('thread'), text: messageText, cardId: shapeId }),
   z.object({ ...id, type: z.literal('note'), text: messageText, threadId: operationId }),
   z.object({ ...id, type: z.literal('resolve'), threadId: operationId, closed: z.boolean(), revision: z.number().int().positive() }),
@@ -101,7 +102,7 @@ export function changeConversation(previous: Conversation, action: ConversationA
       if (state.messages.length >= 3900) throw new BoardError(409, 'This board’s chat has reached its storage limit.');
       state.messages.push({
         id: action.id, author, at, text: action.text, ask: action.ask,
-        reference: action.cardId ? scope.reference(action.cardId) : undefined,
+        reference: action.cardId ? scope.reference(action.cardId) : undefined, selection: action.cardId ? action.selection : undefined,
       });
       break;
     case 'thread':

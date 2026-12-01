@@ -195,14 +195,17 @@ try {
 
   await button(a, 'Edit Guest card').click();
   await button(b, 'Edit Guest card').click();
-  await a.locator('.jz-lean-card .ProseMirror').fill('Maya version');
-  await b.locator('.jz-lean-card .ProseMirror').fill('Leo version');
+  const writerA = a.locator('.jz-lean-card .ProseMirror');
+  const writerB = b.locator('.jz-lean-card .ProseMirror');
+  await writerA.press('Control+End');
+  await a.keyboard.insertText(' · Maya');
+  await writerB.getByText(/· Maya/).waitFor();
+  await writerB.press('Control+End');
+  await b.keyboard.insertText(' · Leo');
+  await writerA.getByText(/· Leo/).waitFor();
   await button(a, 'Done').click();
-  await seen(a, 'Maya version');
-  await seen(b, 'Card changed. Copy your draft before reloading.');
-  assert.equal(await b.locator('.jz-lean-card .ProseMirror').textContent(), 'Leo version');
-  await button(b, 'Discard card draft').click();
-  await seen(b, 'Maya version');
+  await button(b, 'Done').click();
+  await seen(b, 'Shared from Leo · Maya · Leo');
   for (const page of [a, b]) {
     const toggle = button(page, 'Back to board chat');
     if (await toggle.isVisible()) await toggle.click();
@@ -210,7 +213,7 @@ try {
   await button(a, 'Fit board').click();
   await a.waitForTimeout(260);
   if (process.env.JARWIZ_SCREENSHOT) await a.screenshot({ path: process.env.JARWIZ_SCREENSHOT });
-  checkpoint('Stale same-card edits retain the draft and preserve the committed version');
+  checkpoint('Two people coedit the same Text card and preserve both contributions');
 
   await send(b, '@Jarwiz Create a team summary card.');
   await button(a, 'Workspace Channel').click();
@@ -245,7 +248,7 @@ try {
     await b.reload();
     await button(a, 'Fit board').click();
     await button(b, 'Fit board').click();
-    await seen(a, 'Maya version');
+    await seen(a, 'Shared from Leo · Maya · Leo');
     await seen(b, 'Leo is here.');
     await role(a, 'region', 'Draft').waitFor();
     if (await button(b, 'Back to board chat').isVisible()) await button(b, 'Back to board chat').click();

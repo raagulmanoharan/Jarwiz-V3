@@ -20,6 +20,11 @@ import {
   matchesContent, operationId, recentTeamRuns, shapeId, snapshotContent,
   type ActiveTeamRun, type Author, type CardContent, type Conversation, type ConversationAction, type LeanCardType,
 } from '@jarwiz/shared';
+import { BoardIdeas, type CanvasTransaction } from './ideas.js';
+import { IdeationTasks } from './ideationTasks.js';
+import { ideaCredentials } from './ideationAgent.js';
+import { broadcastDocument, documentSync, updateDocument } from './ideaDocuments.js';
+import { readReference } from './ideaAssets.js';
 import { boardReply, contextCard, replyAvailable, teamReplyError, teamTurnTimeout } from './boardReply.js';
 
 const schema = createTLSchema({ shapes: {
@@ -165,11 +170,14 @@ class Room {
   readonly db: DatabaseSync;
   readonly storage: SQLiteSyncStorage<TLRecord>;
   readonly socketRoom: TLSocketRoom<TLRecord, Member>;
+  readonly ideas: BoardIdeas;
+  readonly tasks: IdeationTasks;
   readonly listeners = new Set<() => void>();
   readonly peers = new Map<WebSocket, string>();
   teamRun?: ActiveTeamRun;
-  get active() { return Boolean(this.teamRun); }
+  get active() { return Boolean(this.teamRun) || this.tasks.active; }
   touched = Date.now();
+  version = 0;
 
   constructor(readonly id: string, seed?: { name: string; owner: Member; conversation: Conversation; snapshot: ReturnType<typeof validateSnapshot> }) {
     const filename = boardFile(id);
@@ -189,6 +197,10 @@ class Room {
         this.db.prepare('INSERT INTO members VALUES (?, ?, ?)').run(seed.owner.hash, seed.owner.name, seed.owner.role);
       }
       this.storage = new SQLiteSyncStorage<TLRecord>({ sql: new NodeSqliteWrapper(this.db), snapshot: seed?.snapshot });
+      this.ideas = new BoardIdeas(this.db, this.storage);
+      this.tasks = new IdeationTasks({ id, ideas: this.ideas, getName: () => this.meta().name,
+        conversation: () => this.conversation(), saveConversation: (state) => this.saveConversation(state),
+        checkAccess: (member) => { this.member(member); }, notify: () => this.notify() });
       this.socketRoom = new TLSocketRoom<TLRecord, Member>({
         schema, storage: geometryWrites(this.storage, this.db),
         onAfterReceiveMessage: ({ meta, ...event }) => {
@@ -278,6 +290,7 @@ class Room {
   action(action: ConversationAction, member: Member) {
     const author = who(member);
     const signature = hash(JSON.stringify([author.id, action]));
+    let edited: string | undefined;
     const result = this.storage.transaction((tx) => {
       const state = this.conversation();
       const prior = this.db.prepare('SELECT signature FROM operations WHERE id = ?').get(action.id);
@@ -286,19 +299,30 @@ class Room {
         return state;
       }
       const next = changeConversation(state, action, {
-        author, reference: (id) => this.reference(tx.get(id as TLRecord['id'])),
+        author, reference: (id) => this.ideas.reference(tx, id),
         apply: (message, point) => {
           const proposal = message.proposal!;
-          return proposal.action === 'add' ? this.add(tx, message.id, proposal.type, proposal.content, point)
-            : this.target(tx, proposal.cardId, proposal.base, proposal.content, message.id);
+          if (proposal.action === 'add') return this.add(tx, message.id, proposal.type, proposal.content, point);
+          edited = proposal.cardId;
+          return this.editVariant(tx, proposal.cardId, proposal.base, proposal.content, author, message.id);
         },
       });
       this.saveConversation(next);
       this.db.prepare('INSERT INTO operations VALUES (?, ?)').run(action.id, signature);
       return next;
     }).result;
+    if (edited) broadcastDocument(this.ideas, this.id, edited);
     this.notify();
     return result;
+  }
+
+  editVariant(tx: CanvasTransaction, id: string, base: CardContent, content: CardContent, author: Author, proposal?: string) {
+    const variant = this.ideas.require(tx, id);
+    if (!matchesContent(variant.content, base)) throw new BoardError(409, 'This card has changed. Review the latest version.');
+    if (!this.ideas.tracked(id) && id === variant.familyId) return this.target(tx, id, base, content, proposal);
+    updateDocument(this.ideas, tx, id, content.text);
+    this.ideas.edit(tx, id, base, content, author, Boolean(proposal));
+    return id;
   }
 
   saveConversation(state: Conversation) {
@@ -308,6 +332,7 @@ class Room {
   }
 
   notify() {
+    this.version++;
     this.touched = Date.now();
     for (const callback of this.listeners) callback();
   }
@@ -324,14 +349,14 @@ class Room {
     const entry = state.messages.find((message) => message.id === promptId && message.ask && message.author.id === who(member).id);
     if (!entry) throw new BoardError(404, 'This request is unavailable.');
     if (state.messages.some((message) => message.replyTo === promptId)) return state;
-    if (this.active) throw new BoardError(409, 'Jarwiz is already replying on this board.');
+    if (this.teamRun) throw new BoardError(409, 'Jarwiz is already replying on this board.');
     if (!replyAvailable()) throw new BoardError(503, 'Jarwiz is unavailable. Board chat still works.');
     const run: ActiveTeamRun = { promptId, events: [] };
     this.teamRun = run;
     this.notify();
     try {
-      const target = entry.reference ? this.readShape(entry.reference.cardId) : undefined;
-      const parsed = card(target) ? contextCard.parse({ id: target.id, type: target.type, content: snapshotContent(target) }) : undefined;
+      const target = entry.reference ? this.ideas.transaction((tx) => this.ideas.read(tx, entry.reference!.cardId)) : undefined;
+      const parsed = target ? contextCard.parse({ id: target.id, type: target.type, content: target.content }) : undefined;
       let reply;
       try {
         if (entry.reference && !parsed) throw new Error('This request’s referenced card has been removed.');
@@ -361,6 +386,7 @@ function getRoom(id: string, seed?: ConstructorParameters<typeof Room>[1]) {
   let room = projects.get(id);
   if (!room) { room = new Room(id, seed); projects.set(id, room); }
   room.touched = Date.now();
+  room.tasks.recover();
   return room;
 }
 
@@ -391,7 +417,7 @@ function checked<T>(type: z.ZodType<T>, value: unknown): T {
 
 const sessionInput = z.object({ name: displayName });
 const shareInput = sessionInput.extend({
-  id: operationId, boardName, snapshot: snapshotInput, conversation: conversationSchema,
+  id: operationId, boardName, snapshot: snapshotInput, conversation: conversationSchema, profileId: z.string().max(100).optional(),
 });
 const joinInput = sessionInput.extend({ invite: z.string().regex(tokenPattern) });
 const renameInput = z.object({ name: boardName });
@@ -417,8 +443,12 @@ export function boardRoutes(app: Hono) {
     consume('board creation', 60);
     const data = checked(shareInput, await c.req.json());
     const existing = existsSync(boardFile(data.id));
+    const owner: Member = { hash: key, name: data.name, role: 'owner' };
+    if (data.profileId) for (const entry of data.conversation.messages) {
+      if (entry.author.kind !== 'assistant' && entry.author.id === data.profileId) entry.author = who(owner);
+    }
     const room = existing ? getRoom(data.id) : getRoom(data.id, {
-      name: data.boardName, owner: { hash: key, name: data.name, role: 'owner' },
+      name: data.boardName, owner,
       snapshot: validateSnapshot(data.snapshot), conversation: data.conversation,
     });
     if (room.member(key).role !== 'owner') throw new BoardError(403, 'Only the owner can share this board.');
@@ -434,18 +464,23 @@ export function boardRoutes(app: Hono) {
     const invite = room.meta().invite;
     if (!invite || !constantEquals(invite, hash(data.invite))) throw new BoardError(403, 'This board invitation is unavailable.');
     room.db.prepare('INSERT OR IGNORE INTO members VALUES (?, ?, ?)').run(key, data.name, 'guest');
+    room.notify();
     return c.json({ id: room.id, name: room.meta().name, role: room.member(key).role });
   });
 
   boards.get('/:id', (c) => {
     const { room, member } = scoped(c);
     return c.json({ id: room.id, name: room.meta().name, role: member.role, author: who(member),
-      state: room.conversation(), busy: room.active, assistant: replyAvailable(), teamRun: room.teamRun });
+      state: room.conversation(), busy: room.active, assistant: Boolean(ideaCredentials()) || replyAvailable(), teamRun: room.teamRun,
+      version: room.version,
+      participants: Number(room.db.prepare('SELECT count(*) AS n FROM members').get()?.n ?? 1),
+      ideation: { families: room.ideas.transaction((tx) => room.ideas.families(tx)), decisions: room.ideas.decisions(), tasks: room.tasks.view() },
+    });
   });
 
   boards.get('/:id/team-activity', (c) => {
     const { room } = scoped(c);
-    return c.json({ name: room.meta().name, runs: recentTeamRuns(room.conversation(), room.teamRun) });
+    return c.json({ name: room.meta().name, runs: recentTeamRuns(room.conversation(), room.teamRun), tasks: room.tasks.view() });
   });
 
   boards.post('/:id/invite', (c) => {
@@ -488,7 +523,9 @@ export function boardRoutes(app: Hono) {
     const edit = checked(editInput, await c.req.json());
     const { room, member } = scoped(c);
     consume('write:' + member.hash, 150);
-    room.storage.transaction((tx) => room.target(tx, edit.cardId, edit.base, edit.content));
+    room.storage.transaction((tx) => room.editVariant(tx, edit.cardId, edit.base, edit.content, who(member)));
+    broadcastDocument(room.ideas, room.id, edit.cardId);
+    room.notify();
     return c.json({ ok: true });
   });
 
@@ -497,6 +534,191 @@ export function boardRoutes(app: Hono) {
     const { room, member } = scoped(c);
     consume('reply:' + member.hash, 15);
     return c.json(await room.turn(id, member));
+  });
+
+  boards.get('/:id/ideas/family', (c) => {
+    const { room } = scoped(c);
+    const id = checked(shapeId, c.req.query('variant'));
+    return c.json(room.ideas.transaction((tx) => {
+      const variant = room.ideas.read(tx, id, true);
+      if (!variant) throw new BoardError(404, 'This card is unavailable.');
+      return room.ideas.detail(tx, variant.familyId);
+    }));
+  });
+
+  boards.get('/:id/ideas/revision', (c) => {
+    const { room } = scoped(c);
+    const id = checked(shapeId, c.req.query('variant'));
+    const revision = checked(z.coerce.number().int().nonnegative(), c.req.query('revision'));
+    const value = room.ideas.transaction((tx) => room.ideas.restoreRevision(tx, id, revision));
+    if (!value) throw new BoardError(404, 'This revision is unavailable.');
+    return c.json(value);
+  });
+
+  boards.post('/:id/ideas/variation', async (c) => {
+    const data = checked(z.object({ variant: shapeId, label: z.string().trim().min(1).max(90), id: operationId }), await c.req.json());
+    const { room, member } = scoped(c);
+    consume('write:' + member.hash, 150);
+    const result = room.ideas.transaction((tx) => {
+      const key = 'fork:' + data.id;
+      const prior = room.db.prepare('SELECT signature FROM operations WHERE id = ?').get(key);
+      if (prior) {
+        const operation = JSON.parse(String(prior.signature)) as { input: string; variant: string };
+        if (operation.input !== JSON.stringify([member.hash, data.variant, data.label])) throw new BoardError(409, 'This variation request was already used.');
+        return room.ideas.require(tx, operation.variant);
+      }
+      const source = room.ideas.require(tx, data.variant);
+      const variant = room.ideas.fork(tx, source, source.content, data.label, who(member));
+      room.db.prepare('INSERT INTO operations VALUES (?, ?)').run(key, JSON.stringify({ input: JSON.stringify([member.hash, data.variant, data.label]), variant: variant.id }));
+      return variant;
+    });
+    room.notify();
+    return c.json(result);
+  });
+
+  boards.post('/:id/ideas/choose', async (c) => {
+    const data = checked(z.object({ variant: shapeId, revision: z.number().int().nonnegative() }), await c.req.json());
+    const { room, member } = scoped(c);
+    consume('write:' + member.hash, 150);
+    room.ideas.transaction((tx) => room.ideas.choose(tx, data.variant, data.revision));
+    room.notify();
+    return c.json({ ok: true });
+  });
+
+  boards.post('/:id/ideas/archive', async (c) => {
+    const data = checked(z.object({ variant: shapeId, revision: z.number().int().nonnegative(), fallback: shapeId.optional() }), await c.req.json());
+    const { room, member } = scoped(c);
+    consume('write:' + member.hash, 150);
+    room.ideas.transaction((tx) => room.ideas.archive(tx, data.variant, data.revision, data.fallback));
+    room.notify();
+    return c.json({ ok: true });
+  });
+
+  boards.post('/:id/ideas/title', async (c) => {
+    const title = z.string().max(120);
+    const data = checked(z.object({ variant: shapeId, previous: title, title }), await c.req.json());
+    const { room, member } = scoped(c);
+    consume('write:' + member.hash, 150);
+    const variant = room.ideas.transaction((tx) => {
+      const current = room.ideas.require(tx, data.variant);
+      if (current.content.title === data.title) return current;
+      if (current.content.title !== data.previous) throw new BoardError(409, 'A teammate changed the title. Reopen the card to rename it.');
+      return room.ideas.edit(tx, current.id, current.content, { ...current.content, title: data.title }, who(member));
+    });
+    room.notify();
+    return c.json(variant);
+  });
+
+  boards.post('/:id/ideas/undo', async (c) => {
+    const data = checked(z.object({ variant: shapeId, revision: z.number().int().positive() }), await c.req.json());
+    const { room, member } = scoped(c);
+    consume('write:' + member.hash, 150);
+    room.ideas.transaction((tx) => {
+      const variant = room.ideas.require(tx, data.variant);
+      const prior = room.ideas.restoreRevision(tx, variant.id, data.revision - 1);
+      if (!prior || variant.revision !== data.revision) throw new BoardError(409, 'The card has newer changes. Open its history to review the prior version.');
+      updateDocument(room.ideas, tx, variant.id, prior.content.text);
+      room.ideas.edit(tx, variant.id, variant.content, { ...prior.content, assets: prior.assets, visual: prior.visual,
+        prototype: prior.prototype, research: prior.research, sources: prior.sources }, who(member));
+    });
+    broadcastDocument(room.ideas, room.id, data.variant);
+    room.notify();
+    return c.json({ ok: true });
+  });
+
+  boards.post('/:id/ideas/reference', async (c) => {
+    const { room, member } = scoped(c);
+    consume('upload:' + member.hash, 15);
+    const body = await c.req.parseBody();
+    const file = body.file;
+    if (!(file instanceof File)) throw new BoardError(400, 'Choose a file to add to this board.');
+    const placement = body.x !== undefined && body.y !== undefined
+      ? checked(z.object({ x: z.coerce.number().min(-1e7).max(1e7), y: z.coerce.number().min(-1e7).max(1e7) }), body) : undefined;
+    const reference = await readReference(file);
+    room.member(member.hash);
+    const variant = room.ideas.transaction((tx) => {
+      const asset = room.ideas.putAsset(reference.name, reference.mediaType, reference.bytes, reference.warning);
+      return room.ideas.add(tx, 'doc-card', { title: reference.name.slice(0, 120), text: reference.text, assets: [asset] }, who(member), undefined, placement);
+    });
+    room.notify();
+    return c.json(variant);
+  });
+
+  boards.get('/:id/ideas/assets/:asset', (c) => {
+    const { room } = scoped(c);
+    const asset = room.ideas.asset(c.req.param('asset'));
+    if (!asset) throw new BoardError(404, 'This reference is unavailable.');
+    c.header('X-Content-Type-Options', 'nosniff');
+    if (asset.mediaType === 'text/html') return c.json({ html: Buffer.from(asset.bytes).toString('utf8') });
+    c.header('Content-Type', asset.mediaType);
+    if (!asset.mediaType.startsWith('image/')) c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(asset.name.replace(/[\r\n]/g, ' '))}`);
+    return c.body(new Uint8Array(asset.bytes));
+  });
+
+  boards.post('/:id/ideas/task', async (c) => {
+    const data = checked(z.object({ messageId: operationId, decisionId: operationId.optional(), liveOnly: z.boolean().optional(), count: z.number().int().min(1).max(3).optional(),
+      mode: z.enum(['ask', 'expand', 'visual', 'prototype', 'variation', 'research']).optional(),
+      point: z.object({ x: z.number().min(-1e7).max(1e7), y: z.number().min(-1e7).max(1e7) }).optional(),
+    }), await c.req.json());
+    const { room, member } = scoped(c);
+    consume('reply:' + member.hash, 15);
+    const message = room.conversation().messages.find((entry) => entry.id === data.messageId && entry.ask && entry.author.id === who(member).id);
+    if (!message) throw new BoardError(404, 'This request is unavailable.');
+    const saved = room.tasks.saved(message.id);
+    if (saved) return c.json(saved, 202);
+    if (room.conversation().messages.some((entry) => entry.replyTo === message.id)) throw new BoardError(409, 'Jarwiz already replied to this message.');
+    return c.json(room.tasks.submit(message, member.hash, data), 202);
+  });
+
+  boards.post('/:id/ideas/task-control', async (c) => {
+    const { id, action } = checked(z.object({ id: operationId, action: z.enum(['cancel', 'resume']) }), await c.req.json());
+    const { room, member } = scoped(c);
+    consume('reply:' + member.hash, 15);
+    return c.json(room.tasks.control(id, member.hash, action));
+  });
+
+  boards.post('/:id/ideas/decision', async (c) => {
+    const version = z.number().int().nonnegative();
+    const base = { id: operationId, revision: version };
+    const data = checked(z.discriminatedUnion('action', [
+      z.object({ ...base, action: z.literal('settle'), option: z.string().max(80).optional(), text: z.string().max(4000), rationale: z.string().max(2048), draftRevision: version }),
+      z.object({ ...base, action: z.enum(['defer', 'reopen']) }),
+      z.object({ ...base, action: z.literal('draft'), draftRevision: version, option: z.string().max(80).optional(), text: z.string().max(4000).optional(),
+        patch: z.array(z.number().int().min(0).max(255)).max(64 * 1024).optional() }),
+    ]), await c.req.json());
+    const { room, member } = scoped(c);
+    consume('write:' + member.hash, 150);
+    const credentials = ideaCredentials();
+    let followup: string | undefined;
+    const decision = room.ideas.transaction((tx) => {
+      const current = room.ideas.decision(data.id);
+      if (current.revision !== data.revision) throw new BoardError(409, 'The decision changed. Review the latest answer.');
+      if (data.action === 'draft') return room.ideas.updateDraft(data.id, data.draftRevision, data.option, data.text, data.patch);
+      if (data.action === 'settle') {
+        if (current.draftRevision !== data.draftRevision) throw new BoardError(409, 'The answer draft changed. Review it and save again.');
+        const author = who(member);
+        const settled = room.ideas.decide(data.id, data.revision, data.option, data.text, data.rationale, author);
+        const family = settled.scope && room.ideas.read(tx, settled.scope.cardId);
+        if (family) {
+          const state = room.conversation();
+          const id = randomUUID();
+          const answer = settled.answer!.values.map((entry) => entry.custom ?? entry.choices?.join(', ')).join('; ');
+          const next = changeConversation(state, { id, type: 'message', text: ('Apply our decision: ' + answer).slice(0, 4000),
+            ask: true, cardId: family.id }, { author, reference: (ref) => room.ideas.reference(tx, ref), apply: () => { throw new Error('Unexpected apply'); } });
+          const message = next.messages.at(-1)!;
+          room.tasks.prepare(tx, message, member.hash, { mode: 'decision', decisionId: data.id, decisionRevision: settled.revision }, credentials, true);
+          room.saveConversation(next);
+          followup = id;
+        }
+        return settled;
+      }
+      if (data.action === 'defer' && current.status === 'decided') throw new BoardError(409, 'Reopen this decision before deferring it.');
+      return room.ideas.saveDecision({ ...current, revision: current.revision + 1, status: data.action === 'defer' ? 'deferred' : 'open',
+        history: current.answer ? [...current.history, current.answer] : current.history, answer: undefined });
+    });
+    if (followup) room.tasks.schedule(followup, credentials);
+    else room.notify();
+    return c.json(decision);
   });
 
   boards.get('/:id/events', (c) => {
@@ -542,16 +764,18 @@ export function attachBoardSync(server: Server) {
     let room: Room;
     let member: Member;
     let id: string;
+    let document: string | undefined;
     try {
       verifyOrigin(request.headers.origin, request.headers.host);
       const url = new URL(request.url ?? '/', 'http://localhost');
-      const found = /^\/api\/boards\/([0-9a-f-]+)\/sync$/.exec(url.pathname);
+      const found = /^\/api\/boards\/([0-9a-f-]+)\/(sync|documents\/([^/]+))$/.exec(url.pathname);
       if (!found) throw new BoardError(404, 'This board is unavailable.');
       const key = fromCookie(socketCookie(request.headers.cookie));
       consume('socket:' + key, 80);
       room = getRoom(found[1]!);
       member = room.member(key);
-      const sessionId = url.searchParams.get('sessionId');
+      document = found[3] ? checked(shapeId, decodeURIComponent(found[3])) : undefined;
+      const sessionId = document ? randomUUID() : url.searchParams.get('sessionId');
       if (!sessionId || !/^[A-Za-z0-9_-]{1,100}$/.test(sessionId)) throw new BoardError(400, 'Invalid session.');
       if (room.peers.size >= 35 || [...room.peers.values()].filter((item) => item === key).length >= 8) {
         throw new BoardError(429, 'The board has reached its session limit.');
@@ -562,14 +786,16 @@ export function attachBoardSync(server: Server) {
       return;
     }
     const identity = who(member);
-    room.storage.transaction((tx) => {
+    if (!document) room.storage.transaction((tx) => {
       const userId = createUserId(identity.id);
       if (!tx.get(userId)) tx.set(userId, UserRecordType.create({ id: userId, name: identity.name, color: '#818cf8' }));
     });
     sockets.handleUpgrade(request, socket, head, (connection) => {
       room.peers.set(connection, member.hash);
       connection.on('close', () => { room.peers.delete(connection); room.touched = Date.now(); });
-      room.socketRoom.handleSocketConnect({ sessionId: id, socket: connection, meta: member });
+      if (document) documentSync.handleConnection(connection, request, { roomId: room.id, variantId: document, ideas: room.ideas,
+        author: identity, checkAccess: () => { room.member(member.hash); }, notify: () => room.notify() });
+      else room.socketRoom.handleSocketConnect({ sessionId: id, socket: connection, meta: member });
     });
   });
 }

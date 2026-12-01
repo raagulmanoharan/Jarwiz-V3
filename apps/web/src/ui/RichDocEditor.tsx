@@ -12,15 +12,11 @@
 
 import { useEffect, useRef } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
-import Link from '@tiptap/extension-link';
-import TaskList from '@tiptap/extension-task-list';
-import TaskItem from '@tiptap/extension-task-item';
-import Table from '@tiptap/extension-table';
-import TableRow from '@tiptap/extension-table-row';
-import TableHeader from '@tiptap/extension-table-header';
-import TableCell from '@tiptap/extension-table-cell';
+import Collaboration from '@tiptap/extension-collaboration';
+import CollaborationCursor from '@tiptap/extension-collaboration-cursor';
+import { documentExtensions, documentField, sharedMarkdown } from '@jarwiz/shared/document';
+import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { Doc } from 'yjs';
 import { stopEventPropagation } from 'tldraw';
 import { mdToDoc, docToMd } from './docBridge';
 import { runRichFormat, setActiveRichEditor } from './richDocRegistry';
@@ -28,6 +24,8 @@ import { runRichFormat, setActiveRichEditor } from './richDocRegistry';
 interface RichDocEditorProps {
   /** The doc's markdown at mount — the editor is uncontrolled thereafter. */
   initialMarkdown: string;
+  collaboration?: { document: Doc; provider: HocuspocusProvider; name: string };
+  onSelection?: (text: string) => void;
   formats?: readonly (readonly [string, string])[];
   /** Fires on every edit with the re-serialized markdown (dialect-faithful). */
   onChange: (markdown: string) => void;
@@ -39,26 +37,15 @@ interface RichDocEditorProps {
   className?: string;
 }
 
-export function RichDocEditor({ initialMarkdown, onChange, onExit, onHeight, className, formats }: RichDocEditorProps) {
+export function RichDocEditor({ initialMarkdown, onChange, onExit, onHeight, className, formats, collaboration, onSelection }: RichDocEditorProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const editor = useEditor({
     extensions: [
-      // Only h1–h3 exist in the doc dialect (DocMarkdown renders # / ## / ###).
-      // orderedList is OFF: the markdown dialect has no `1.` serializer
-      // (docBridge) or renderer (DocMarkdown), so a numbered list would
-      // round-trip to an empty string and silently lose the user's content.
-      // Bullet + task lists stay (they serialize as `- ` / `- [ ]`).
-      StarterKit.configure({ heading: { levels: [1, 2, 3] }, orderedList: false }),
-      Underline,
-      Link.configure({ openOnClick: false, autolink: true }),
-      TaskList,
-      TaskItem.configure({ nested: false }),
-      Table.configure({ resizable: false }),
-      TableRow,
-      TableHeader,
-      TableCell,
+      ...documentExtensions(Boolean(collaboration)),
+      ...(collaboration ? [Collaboration.configure({ document: collaboration.document, field: documentField }),
+        CollaborationCursor.configure({ provider: collaboration.provider, user: { name: collaboration.name, color: '#71876b' } })] : []),
     ],
-    content: mdToDoc(initialMarkdown),
+    content: collaboration ? undefined : mdToDoc(initialMarkdown),
     autofocus: 'end',
     editorProps: {
       handlePaste: (view, event) => {
@@ -72,7 +59,11 @@ export function RichDocEditor({ initialMarkdown, onChange, onExit, onHeight, cla
         return true;
       },
     },
-    onUpdate: ({ editor }) => onChange(docToMd(editor.getJSON())),
+    onUpdate: ({ editor }) => onChange(collaboration ? sharedMarkdown(editor.getJSON()) : docToMd(editor.getJSON())),
+    onSelectionUpdate: ({ editor }) => {
+      const { from, to } = editor.state.selection;
+      onSelection?.(editor.state.doc.textBetween(from, to, '\n').trim().slice(0, 4000));
+    },
   });
 
   // Expose this editor to the format bar (CardActionBar) so its B/I/U/list/

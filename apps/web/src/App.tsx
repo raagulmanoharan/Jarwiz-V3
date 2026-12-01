@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createShapeId, type Editor, type TLShapeId } from 'tldraw';
 import {
-  actionSchema, changeConversation, displayName, emptyConversation, finishTurn, snapshotContent,
-  type CardContent, type ConversationAction, type Reply, type TeamEvent,
+  actionSchema, changeConversation, displayName, emptyConversation, emptyIdeation, finishTurn, requestMode, snapshotContent,
+  type BoardDecision, type CardContent, type ConversationAction, type FamilyDetail, type IdeationMode, type Reply, type TeamEvent, type Variant,
 } from '@jarwiz/shared';
 import { getActiveBoard, getBoards, rememberBoard, renameBoard, subscribeBoards, type Board } from './boards/boardStore';
 import {
@@ -20,6 +20,7 @@ import { ChatGPTConnection, type ChatGPTStatus } from './ui/ChatGPTConnection';
 import { OpenAIKeyConnection } from './ui/OpenAIKeyConnection';
 import { NameDialog, WorkspaceNavigation } from './ui/WorkspaceNavigation';
 import { BoardConversation } from './ui/BoardConversation';
+import type { JarwizFocus } from './ui/VariantPanel';
 import { WorkspaceChannel } from './ui/WorkspaceChannel';
 import { ShareBoard } from './ui/ShareBoard';
 import { ErrorBoundary } from './ui/ErrorBoundary';
@@ -27,8 +28,10 @@ import { createCard, findFreeSpot } from './ui/ToolRail';
 import { bringIntoView } from './ui/bringIntoView';
 import { CODE_CARD_SIZE, DOC_CARD_SIZE } from './shapes/leanCards';
 
-type Comment = { cardId: string; threadId?: string };
-type Capabilities = { mode: 'api' | 'demo' | 'offline'; chatgpt?: ChatGPTStatus; openai?: { connected: boolean } };
+const VariantPanel = lazy(() => import('./ui/VariantPanel'));
+
+type Comment = { cardId: string; threadId?: string; title?: string };
+type Capabilities = { ideation?: boolean; provider?: string; mode: 'api' | 'demo' | 'offline'; chatgpt?: ChatGPTStatus; openai?: { connected: boolean } };
 
 function BoardView({ board, workspace, nav, onNav, link }: { board: Board; workspace: string; nav: boolean; onNav: () => void; link?: SharedLink }) {
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -40,6 +43,11 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
   const [comment, setComment] = useState<Comment | null>(null);
   const [online, setOnline] = useState(false);
   const [capabilities, setCapabilities] = useState<Capabilities>();
+  const [variantPanel, setVariantPanel] = useState<string>();
+  const [locateNewCard, setLocateNewCard] = useState<string>();
+  const [focus, setFocus] = useState<JarwizFocus>();
+  const [operationError, setOperationError] = useState('');
+  const hosting = useRef<Promise<string> | null>(null);
   const localRun = useSyncExternalStore(subscribeLocalTeamRuns, () => getLocalTeamRun(board.id));
   const local = useLocalConversation(board.id, !link);
   const remote = useSharedBoard(link?.room);
@@ -47,10 +55,13 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
   const author = remote.board?.author ?? profile;
   const assistant = capabilities ? capabilities.mode !== 'offline' : remote.board?.assistant ?? false;
   const teamRun = link ? remote.board?.teamRun : localRun;
+  const ideas = remote.board?.ideation ?? emptyIdeation;
+  const activeRoom = link?.room;
+  const supportsIdeas = capabilities?.ideation || Boolean(remote.board?.ideation);
   const busy = link ? remote.board?.busy ?? false : Boolean(localRun);
   const disabled = link ? !remote.connected || !online || remote.revoked : local.loading || Boolean(local.error);
   const shown = remote.board ? { ...board, name: remote.board.name } : board;
-  const problem = remote.error || local.error;
+  const problem = remote.error || local.error || operationError;
 
   const refreshCapabilities = useCallback(async (signal?: AbortSignal) => {
     const status = await boardRequest<Capabilities>('/api/capabilities', undefined, signal);
@@ -86,33 +97,44 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
   }
 
   const reveal = useCallback((id: string) => {
-    if (!editor?.getShape(id as TLShapeId)) return;
-    editor.select(id as TLShapeId);
-    bringIntoView(editor, id as TLShapeId);
-  }, [editor]);
+    function camera(anchor: string) {
+      if (!editor?.getShape(anchor as TLShapeId)) return;
+      editor.select(anchor as TLShapeId);
+      bringIntoView(editor, anchor as TLShapeId);
+    }
+    const family = Object.values(ideas.families).find((item) => item.chosenId === id || item.id === id);
+    if (family) {
+      camera(family.id);
+      if (family.chosenId !== id) setVariantPanel(id);
+      return;
+    }
+    if (editor?.getShape(id as TLShapeId)) { camera(id); return; }
+    if (activeRoom) void boardRequest<FamilyDetail>(boardUrl(activeRoom, '/ideas/family?variant=' + encodeURIComponent(id)))
+      .then((data) => { camera(data.family.id); setVariantPanel(id); })
+      .catch((failure) => setOperationError(failure.message));
+  }, [editor, ideas.families, activeRoom]);
 
   useEffect(() => {
     const requested = new URLSearchParams(location.search).get('thread');
     const found = state.threads.find((entry) => entry.id === requested);
     if (found) {
-      setComment({ cardId: found.card.cardId, threadId: found.id });
+      setComment({ cardId: found.card.cardId, threadId: found.id, title: found.card.title });
       setDock(true);
     }
   }, [state.threads]);
 
-  const openComments = useCallback((id: TLShapeId) => {
-    reveal(id);
-    setComment({ cardId: id });
+  const openComments = useCallback((id: string, title?: string) => {
+    setComment({ cardId: id, title });
     setDock(true);
     const url = new URL(location.href);
     url.searchParams.delete('thread');
     history.replaceState(null, '', url.href);
-  }, [reveal]);
+  }, []);
 
-  const commit = useCallback(async (id: TLShapeId, expected: CardContent, next: CardContent) => {
+  const commit = useCallback(async (id: string, expected: CardContent, next: CardContent) => {
     if (!editor) throw new Error('The canvas is opening.');
     if (link) await boardRequest(boardUrl(link.room, '/edit'), { cardId: id, base: expected, content: next });
-    else commitLocalCard(editor, id, expected, next);
+    else commitLocalCard(editor, id as TLShapeId, expected, next);
   }, [editor, link]);
 
   async function act(next: ConversationAction) {
@@ -166,7 +188,15 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
     return saved;
   }
 
-  async function invoke(id: string) {
+  async function invoke(id: string, details?: { text?: string; mode?: IdeationMode; decisionId?: string }) {
+    const text = details?.text ?? (link ? state : await readConversation(board.id)).messages.find((entry) => entry.id === id)?.text ?? '';
+    const mode = details?.mode ?? requestMode(text);
+    if (supportsIdeas && (mode !== 'ask' || (capabilities?.mode === 'api' && capabilities.provider !== 'chatgpt'))) {
+      const point = editor && findFreeSpot(editor, 400, 310);
+      const room = await ensureRoom();
+      await boardRequest(boardUrl(room, '/ideas/task'), { messageId: id, mode, point, decisionId: details?.decisionId, liveOnly: capabilities?.mode === 'api' });
+      return;
+    }
     if (link) {
       remote.accept(await boardRequest<typeof state>(boardUrl(link.room, '/reply'), { messageId: id }));
       return;
@@ -197,22 +227,34 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
     });
   }
 
-  async function share() {
-    if (!editor) throw new Error('The canvas is opening.');
+  function ensureRoom(): Promise<string> {
+    if (activeRoom) return Promise.resolve(activeRoom);
+    if (hosting.current) return hosting.current;
+    if (!editor) return Promise.reject(new Error('The canvas is opening.'));
+    if (editor.getEditingShapeId()) return Promise.reject(new Error('Finish the current card edit first.'));
+    const canvas = editor;
     const key = 'jz-share-operation:' + board.id;
-    const room = link?.room ?? readUiDraft(key, crypto.randomUUID());
-    if (!link) {
-      saveUiDraft(key, room);
+    const room = readUiDraft(key, crypto.randomUUID());
+    saveUiDraft(key, room);
+    const run = (async () => {
       await boardRequest('/api/boards/session', {});
       await boardRequest('/api/boards', {
-        id: room, boardName: board.name, name: profile.name,
-        snapshot: { store: Object.fromEntries(Object.entries(editor.store.getStoreSnapshot().store)
+        id: room, boardName: board.name, name: profile.name, profileId: profile.id,
+        snapshot: { store: Object.fromEntries(Object.entries(canvas.store.getStoreSnapshot().store)
           .filter(([, record]) => record.typeName !== 'user')) },
         conversation: await readConversation(board.id),
       });
-    }
+      rememberShared(board.id, 'owner', room);
+      return room;
+    })();
+    hosting.current = run;
+    void run.catch(() => { if (hosting.current === run) hosting.current = null; });
+    return run;
+  }
+
+  async function share() {
+    const room = await ensureRoom();
     const { invite } = await boardRequest<{ invite: string }>(boardUrl(room, '/invite'), {});
-    if (!link) rememberShared(board.id, 'owner', room);
     const url = new URL(location.href);
     url.search = '';
     url.searchParams.set('board', room);
@@ -220,26 +262,78 @@ function BoardView({ board, workspace, nav, onNav, link }: { board: Board; works
     return url.href;
   }
 
-  const props = { board: shown, editor, onMount: setEditor, readonly: disabled && Boolean(link), counts, openComments, commit };
+  function askAbout(target: JarwizFocus) {
+    setFocus({ ...target }); setDockOpen(true); navigateComment(null);
+    saveUiDraft('jz-dock-view', 'chat');
+  }
+
+  useEffect(() => {
+    if (!editor || !locateNewCard) return;
+    const locate = () => {
+      const id = locateNewCard as TLShapeId;
+      if (editor.getShape(id)) { bringIntoView(editor, id); setLocateNewCard(undefined); }
+    };
+    locate();
+    return editor.store.listen(locate, { scope: 'document' });
+  }, [editor, locateNewCard]);
+
+  async function researchDecision(decision: BoardDecision) {
+    const id = crypto.randomUUID();
+    const text = 'Research this question: ' + (decision.definition.questions[0]?.question ?? 'the open decision');
+    await act({ id, type: 'message', text, ask: true, cardId: decision.scope?.cardId });
+    await invoke(id, { text, mode: 'research', decisionId: decision.id });
+  }
+
+  async function upload(file: File, point?: { x: number; y: number }) {
+    setOperationError('');
+    const placement = point ?? (editor && findFreeSpot(editor, 400, 310));
+    const room = await ensureRoom();
+    const form = new FormData(); form.append('file', file);
+    if (placement) { form.append('x', String(placement.x)); form.append('y', String(placement.y)); }
+    const response = await fetch(boardUrl(room, '/ideas/reference'), { method: 'POST', body: form });
+    const data = await response.json() as Variant & { error?: string };
+    if (!response.ok) { setOperationError(data.error ?? 'Could not add this reference.'); throw new Error(data.error ?? 'Could not add this reference.'); }
+    setFocus({ id: data.id, title: data.title });
+    setLocateNewCard(data.id);
+  }
+
+  const props = { board: shown, editor, onMount: setEditor, readonly: disabled && Boolean(link), counts, openComments, commit,
+    ideas, roomId: activeRoom, author, focus: supportsIdeas ? askAbout : undefined,
+    showVariants: supportsIdeas ? (id: string) => {
+      setOperationError('');
+      void ensureRoom().then(() => setVariantPanel(id)).catch((failure) => setOperationError(failure.message));
+    } : undefined,
+    undo: activeRoom ? async (id: string, revision: number) => { await boardRequest(boardUrl(activeRoom, '/ideas/undo'), { variant: id, revision }); } : undefined,
+    addReference: supportsIdeas ? upload : undefined,
+  };
   return <div className="jz-board-view">
     <Topbar board={shown} workspace={workspace} editor={editor} navOpen={nav} onNav={onNav} chatOpen={dock}
       onChat={() => setDockOpen(!dock)} onShare={() => setSharing(true)} onRename={disabled ? undefined : () => setRename(true)}
       ai={capabilities?.chatgpt && <ChatGPTConnection status={capabilities.chatgpt} busy={busy} onChange={refreshCapabilities} />}
       people={link && editor && remote.board ? <Presence editor={editor} author={remote.board.author} /> : null} />
     <div className="jz-board-body">
-      {link
+      <div className="jz-canvas-shell">{link
         ? remote.board && !remote.revoked
           ? <SharedCanvas key={link.room} {...props} room={link.room} author={remote.board.author} onOnline={setOnline} />
           : <div className="jz-board-state" role="status">{remote.error || 'Opening shared board…'}</div>
         : <LocalCanvas {...props} />}
+        {variantPanel && activeRoom && !remote.revoked && <Suspense fallback={<p className="jz-canvas-notice">Opening variations…</p>}><VariantPanel key={variantPanel} room={activeRoom} selected={variantPanel}
+          revision={String(remote.board?.version ?? 0)} author={author} close={() => setVariantPanel(undefined)}
+          ask={askAbout} comment={openComments} readonly={disabled} /></Suspense>}
+      </div>
       {dock && <BoardConversation boardId={board.id} linkBoardId={link?.room ?? board.id} editor={editor} state={state} author={author} disabled={disabled}
         assistant={assistant} busy={busy} problem={problem} close={() => setDockOpen(false)} profile={link ? undefined : () => setProfileDialog(true)}
         reveal={reveal} act={act} invoke={invoke} comment={comment} onComment={navigateComment}
+        room={activeRoom} ideas={ideas} focus={focus} consumeFocus={() => setFocus(undefined)} supportsIdeas={!!supportsIdeas}
+        askByDefault={capabilities?.mode === 'api' && (remote.board?.participants ?? 1) < 2}
+        solo={(remote.board?.participants ?? 1) < 2}
+        research={researchDecision}
+        control={async (id, action) => { if (activeRoom) await boardRequest(boardUrl(activeRoom, '/ideas/task-control'), { id, action }); }}
         modelControl={capabilities?.openai && window.isSecureContext && <div className="jz-chat-model">
           <span>{capabilities.mode === 'api' ? 'Live replies' : capabilities.mode === 'demo' ? 'Demo replies' : 'AI offline'}</span>
           <OpenAIKeyConnection connected={capabilities.openai.connected} busy={busy} onChange={refreshCapabilities} />
         </div>}
-        channel={<WorkspaceChannel board={shown} state={state} active={teamRun} />} />}
+        channel={<WorkspaceChannel board={shown} state={state} active={teamRun} tasks={ideas.tasks} />} />}
     </div>
     {rename && <NameDialog title="Rename board" label="Board name" initial={shown.name} onClose={() => setRename(false)}
       onSave={async (raw) => {

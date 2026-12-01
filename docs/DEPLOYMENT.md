@@ -1,5 +1,7 @@
 # Deployment — how people try Jarwiz without a terminal
 
+For the lean ideation app, use the [current hosted setup](IDEATION-DEPLOYMENT.md). The procedures below describe the earlier Pages/agent architecture.
+
 The whole product ships from this repo in two pieces:
 
 | Piece | Where it runs | How it deploys |

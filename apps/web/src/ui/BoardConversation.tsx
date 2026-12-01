@@ -1,18 +1,20 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Editor, TLShapeId } from 'tldraw';
 import { useValue } from 'tldraw';
 import { Activity, ArrowLeft, ArrowUp, AtSign, Check, Code2, Link2, MessageSquare, PanelRightClose, Paperclip, Type, X } from 'lucide-react';
 import {
-  CHAT_LIMIT, matchesContent, snapshotContent,
-  type Author, type ChatMessage, type Conversation, type ConversationAction, type Thread,
+  CHAT_LIMIT, matchesContent, requestMode, snapshotContent,
+  type Author, type BoardDecision, type ChatMessage, type Conversation, type ConversationAction, type IdeationMode, type IdeationView, type Thread,
 } from '@jarwiz/shared';
+import type { JarwizFocus } from './VariantPanel';
 import { isCard, cardTitle } from '../shapes/leanCards';
 import { readUiDraft, saveUiDraft } from '../boards/conversationStore';
 
+const DecisionCard = lazy(() => import('./DecisionCard'));
 const ReplyMarkdown = lazy(() => import('./ReplyMarkdown'));
 
 type Action = ConversationAction;
-type CommentView = { cardId: string; threadId?: string };
+type CommentView = { cardId: string; threadId?: string; title?: string };
 type ChatProps = {
   boardId: string;
   linkBoardId: string;
@@ -27,13 +29,23 @@ type ChatProps = {
   profile?: () => void;
   reveal: (cardId: string) => void;
   act: (action: Action) => Promise<Conversation>;
-  invoke: (id: string) => Promise<void>;
+  invoke: (id: string, details?: { text?: string; mode?: IdeationMode }) => Promise<void>;
+  room?: string;
+  ideas: IdeationView;
+  focus?: JarwizFocus;
+  consumeFocus?: () => void;
+  supportsIdeas: boolean;
+  askByDefault: boolean;
+  solo: boolean;
+  research: (decision: BoardDecision) => Promise<void>;
+  control: (id: string, action: 'resume' | 'cancel') => Promise<void>;
 };
 
 export function BoardConversation({ comment, onComment, channel, modelControl, ...props }: ChatProps & {
   comment: CommentView | null; onComment: (next: CommentView | null) => void; channel: React.ReactNode; modelControl?: React.ReactNode;
 }) {
   const [view, setView] = useState(() => readUiDraft<'chat' | 'channel'>('jz-dock-view', 'chat'));
+  useEffect(() => { if (props.focus) setView('chat'); }, [props.focus]);
   function select(next: typeof view) { setView(next); saveUiDraft('jz-dock-view', next); }
   return <aside className="jz-chat" aria-label={comment ? 'Card comments' : view === 'chat' ? 'Board chat' : 'Workspace Channel'}>
     <header className="jz-chat-head">
@@ -49,7 +61,7 @@ export function BoardConversation({ comment, onComment, channel, modelControl, .
     </header>
     {!comment && view === 'chat' && modelControl}
     {props.problem && <p className="jz-chat-status jz-problem" role="status">{props.problem}</p>}
-    {comment ? <Comments {...props} view={comment} onComment={onComment} />
+    {comment ? <Comments key={comment.cardId} {...props} view={comment} onComment={onComment} />
       : view === 'chat' ? <Chat {...props} /> : channel}
   </aside>;
 }
@@ -124,10 +136,11 @@ function Composer({ text, change, send, disabled, label, children }: {
 
 const addressing = /^\s*@jarwiz(?:\s|$)/i;
 
-function Chat({ boardId, editor, state, author, disabled, assistant, busy, profile, reveal, act, invoke }: ChatProps) {
+function Chat({ boardId, editor, state, author, disabled, assistant, busy, profile, reveal, act, invoke, room, ideas, focus,
+  consumeFocus, supportsIdeas, askByDefault, solo, research, control }: ChatProps) {
   const key = 'jz-chat-draft:' + boardId;
   const pendingKey = 'jz-chat-pending:' + boardId;
-  const [draft, setDraft] = useState(() => readUiDraft(key, { text: '', target: '', ask: false }));
+  const [draft, setDraft] = useState(() => readUiDraft<{ text: string; target: string; ask: boolean | null; title?: string; selection?: string }>(key, { text: '', target: '', ask: null }));
   const latestDraft = useRef(draft);
   const [retry, setRetry] = useState<Extract<Action, { type: 'message' }> | null>(() => readUiDraft(pendingKey, null));
   const [pending, setPending] = useState(false);
@@ -135,7 +148,17 @@ function Chat({ boardId, editor, state, author, disabled, assistant, busy, profi
   const [choosing, setChoosing] = useState(false);
   const [query, setQuery] = useState('');
   const cards = useValue('chat card references', () => editor?.getCurrentPageShapes().filter(isCard) ?? [], [editor]);
-  const target = cards.find((shape) => shape.id === draft.target);
+  const selected = useValue('focused chat card', () => editor?.getOnlySelectedShape(), [editor]);
+  const info = (shape: typeof cards[number]) => {
+    const family = ideas.families[shape.id];
+    return { id: family?.chosenId ?? shape.id, title: family?.chosen.title ?? cardTitle(shape) };
+  };
+  const picked = cards.map(info).find(({ id }) => id === draft.target);
+  const target = draft.target === '-' ? undefined : picked ?? (draft.target && draft.title ? { id: draft.target, title: draft.title } :
+    !draft.target && supportsIdeas && (askByDefault || requestMode(draft.text) !== 'ask') && isCard(selected) ? info(selected) : undefined);
+  const tasks = new Map(ideas.tasks.map((task) => [task.promptId, task]));
+  const defaultAsk = assistant && (askByDefault || (solo && requestMode(draft.text) !== 'ask'));
+  const toJarwiz = addressing.test(draft.text) || (draft.ask ?? defaultAsk);
   const replies = new Set(state.messages.map((entry) => entry.replyTo));
 
   function update(next: typeof draft) {
@@ -143,12 +166,18 @@ function Chat({ boardId, editor, state, author, disabled, assistant, busy, profi
     saveUiDraft(key, next);
     setDraft(next);
   }
+  useEffect(() => {
+    if (!focus) return;
+    update({ ...latestDraft.current, target: focus.id, title: focus.title, selection: focus.selection, ask: true, text: focus.text ?? latestDraft.current.text });
+    consumeFocus?.();
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Board message"]')?.focus());
+  }, [focus]);
   function pendingMessage(value: typeof retry) { setRetry(value); saveUiDraft(pendingKey, value); }
   async function send(action?: Extract<Action, { type: 'message' }>) {
     if (pending || disabled) return;
     const value = latestDraft.current;
     const text = value.text.replace(addressing, '').trim();
-    const entry = action ?? { type: 'message', id: crypto.randomUUID(), text, ask: value.ask || addressing.test(value.text), cardId: target?.id };
+    const entry = action ?? { type: 'message', id: crypto.randomUUID(), text, ask: toJarwiz, cardId: target?.id, selection: target && value.selection };
     if (!entry.text) return;
     setPending(true);
     setError('');
@@ -158,9 +187,9 @@ function Chat({ boardId, editor, state, author, disabled, assistant, busy, profi
       pendingMessage(null);
       const saved = readUiDraft(key, value);
       if (latestDraft.current === value && saved.text === value.text && saved.target === value.target && saved.ask === value.ask) {
-        update({ text: '', target: '', ask: false });
+        update({ text: '', target: '', ask: null });
       }
-      if (entry.ask && assistant) void invoke(entry.id).catch((failure) => setError(failure.message));
+      if (entry.ask && assistant) void invoke(entry.id, { text: entry.text }).catch((failure) => setError(failure.message));
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not send your message.'); }
     finally { setPending(false); }
   }
@@ -170,42 +199,58 @@ function Chat({ boardId, editor, state, author, disabled, assistant, busy, profi
       {state.messages.length === 0 && <div className="jz-chat-empty">
         <MessageSquare size={21} /><h3>Start a conversation</h3><p>Discuss this board or ask @Jarwiz to run the team.</p>
       </div>}
-      {state.messages.map((entry) => <div className="jz-chat-entry" key={entry.id}>
+      {state.messages.map((entry) => {
+        const task = tasks.get(entry.replyTo ?? entry.id);
+        return <div className="jz-chat-entry" key={entry.id}>
         <Note note={entry}>
           {entry.reference && <ReferenceButton cardId={entry.reference.cardId} fallback={entry.reference.title}
             editor={editor} reveal={reveal} />}
         </Note>
         {entry.proposal && <ProposalView message={entry} editor={editor} disabled={disabled} act={act} reveal={reveal} />}
-        {entry.ask && !replies.has(entry.id) && (entry.turnError || !busy) && <div className="jz-assistant-feedback">
+        {entry.replyTo && task?.results?.map((result) => <ReferenceButton key={result.cardId} cardId={result.cardId} fallback={result.title} editor={editor} reveal={reveal} />)}
+        {entry.replyTo && task?.sources?.length ? <details className="jz-task-sources"><summary>Used from this board</summary>
+          {task.sources.map((source) => <button className="jz-reference" type="button" key={source.cardId} onClick={() => reveal(source.cardId)}>{source.title} · r{source.revision}</button>)}
+        </details> : null}
+        {entry.ask && task && task.status !== 'completed' && <div className="jz-assistant-feedback">
+          <span role="status">{task.error ?? (task.status === 'queued' ? 'Queued' : 'Working…')}</span>
+          {task.requestedBy.id === author.id && <button className="jz-quiet" type="button" disabled={disabled}
+            onClick={() => void control(task.id, task.status === 'queued' || task.status === 'running' ? 'cancel' : 'resume').catch((failure) => setError(failure.message))}>
+            {task.status === 'queued' || task.status === 'running' ? 'Cancel' : 'Resume task'}</button>}
+        </div>}
+        {entry.ask && !task && !replies.has(entry.id) && (entry.turnError || !busy) && <div className="jz-assistant-feedback">
           <span>{entry.turnError ?? (assistant ? 'Reply pending' : 'Jarwiz is unavailable')}</span>
           {entry.author.id === author.id && assistant && <button className="jz-quiet" type="button" disabled={busy || disabled}
-            onClick={() => void invoke(entry.id).catch((failure) => setError(failure.message))}>Retry reply</button>}
+            onClick={() => void invoke(entry.id, { text: entry.text }).catch((failure) => setError(failure.message))}>Retry reply</button>}
         </div>}
-      </div>)}
+        {room && ideas.decisions.filter((decision) => decision.promptId === entry.id && decision.status !== 'open').map((decision) =>
+          <Suspense key={decision.id} fallback={null}><DecisionCard room={room} decision={decision} disabled={disabled} reveal={reveal} research={research} /></Suspense>)}
+      </div>; })}
+      {room && ideas.decisions.filter((decision) => decision.status === 'open').map((decision) =>
+        <Suspense key={decision.id} fallback={null}><DecisionCard room={room} decision={decision} disabled={disabled} reveal={reveal} research={research} /></Suspense>)}
       {busy && <p className="jz-chat-status" role="status">Jarwiz is working…</p>}
     </Transcript>
     <div className="jz-chat-bottom">
       {choosing && <div className="jz-card-picker">
         <label className="jz-picker-label">Find a card<input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        {cards.filter((shape) => cardTitle(shape).toLowerCase().includes(query.trim().toLowerCase())).map((shape) =>
+        {cards.filter((shape) => info(shape).title.toLowerCase().includes(query.trim().toLowerCase())).map((shape) =>
           <button type="button" className="jz-nav-row" key={shape.id} onClick={() => {
-            update({ ...draft, target: shape.id }); setChoosing(false); setQuery('');
-          }}>{shape.type === 'code-card' ? <Code2 size={14} /> : <Type size={14} />}<span>{cardTitle(shape)}</span></button>)}
+            const card = info(shape); update({ ...draft, target: card.id, title: card.title, selection: undefined }); setChoosing(false); setQuery('');
+          }}>{shape.type === 'code-card' ? <Code2 size={14} /> : <Type size={14} />}<span>{info(shape).title}</span></button>)}
       </div>}
-      {draft.target && <div className="jz-draft-reference">
-        <span>{target ? cardTitle(target) : 'Card removed'}</span>
-        <button className="jz-icon" aria-label="Remove card reference" type="button" onClick={() => update({ ...draft, target: '' })}><X size={13} /></button>
+      {target && <div className="jz-draft-reference">
+        <span title={draft.selection}>{target.title}{draft.selection && ' · Selected text'}</span>
+        <button className="jz-icon" aria-label="Remove card reference" type="button" onClick={() => update({ ...draft, target: '-', title: undefined, selection: undefined })}><X size={13} /></button>
       </div>}
       {error && <p role="alert" className="jz-problem">{error}</p>}
       {pending && <p role="status" className="jz-send-pending">Sending…</p>}
       {retry && !pending && !state.messages.some((entry) => entry.id === retry.id) && <button type="button"
         className="jz-quiet" disabled={disabled} onClick={() => void send(retry)}>Retry message</button>}
       <Composer text={draft.text} change={(text) => update({ ...draft, text })} send={() => void send()}
-        label="Board message" disabled={pending || disabled || (!!draft.target && !target)}>
+        label="Board message" disabled={pending || disabled}>
         <button className="jz-icon" type="button" title="Reference card" aria-label="Reference card" aria-expanded={choosing}
           disabled={!cards.length} onClick={() => setChoosing((previous) => !previous)}><Paperclip size={16} /></button>
-        <button className="jz-quiet jz-ask-target" type="button" title="Ask Jarwiz, the Agent Manager" aria-pressed={draft.ask || addressing.test(draft.text)}
-          onClick={() => update({ ...draft, ask: !draft.ask })}><AtSign size={15} />Jarwiz</button>
+        <button className="jz-quiet jz-ask-target" type="button" title="Ask Jarwiz, the Agent Manager" aria-pressed={toJarwiz}
+          onClick={() => update({ ...draft, ask: !toJarwiz })}><AtSign size={15} />Jarwiz</button>
         {profile ? <button type="button" className="jz-quiet jz-profile-name" onClick={profile} title="Display name">{author.name}</button>
           : <span className="jz-chat-member-name">{author.name}</span>}
       </Composer>
@@ -215,9 +260,8 @@ function Chat({ boardId, editor, state, author, disabled, assistant, busy, profi
 
 function ReferenceButton({ cardId, fallback, editor, reveal }: { cardId: string; fallback: string; editor: Editor | null; reveal: (id: string) => void }) {
   const shape = useValue('referenced card', () => editor?.getShape(cardId as TLShapeId), [editor, cardId]);
-  return isCard(shape) ? <button type="button" className="jz-reference" title="View card on canvas" onClick={() => reveal(cardId)}>
-    {shape.type === 'code-card' ? <Code2 size={13} /> : <Type size={13} />}<span>{cardTitle(shape)}</span></button>
-    : <span className="jz-reference">{editor ? 'Card removed · ' : ''}{fallback}</span>;
+  return <button type="button" className="jz-reference" title="View card on canvas" onClick={() => reveal(cardId)}>
+    {isCard(shape) && shape.type === 'code-card' ? <Code2 size={13} /> : <Type size={13} />}<span>{fallback || (isCard(shape) ? cardTitle(shape) : 'Card')}</span></button>;
 }
 
 function ProposalView({ message, editor, disabled, act, reveal }: {
@@ -252,23 +296,24 @@ function ProposalView({ message, editor, disabled, act, reveal }: {
   </div>;
 }
 
-function Comments({ boardId, linkBoardId, editor, state, view, onComment, reveal, act, disabled }: ChatProps & {
+function Comments({ boardId, linkBoardId, editor, state, view, onComment, reveal, act, disabled, room }: ChatProps & {
   view: CommentView; onComment: (view: CommentView) => void;
 }) {
   const threads = state.threads.filter((thread) => thread.card.cardId === view.cardId);
   const thread = threads.find((entry) => entry.id === view.threadId);
   const shape = useValue('commented card', () => editor?.getShape(view.cardId as TLShapeId), [editor, view.cardId]);
-  const title = isCard(shape) ? cardTitle(shape) : threads[0]?.card.title || 'Card removed';
+  const title = view.title || threads[0]?.card.title || (isCard(shape) ? cardTitle(shape) : 'Card removed');
+  const activeCard = isCard(shape) || !!(room && (view.title || threads[0]));
   const [selection, setSelection] = useState<'list' | 'thread' | 'new'>(thread ? 'thread' : threads.length ? 'list' : 'new');
 
   function select(mode: typeof selection, next?: Thread) {
     setSelection(mode);
-    onComment({ cardId: view.cardId, threadId: next?.id });
+    onComment({ cardId: view.cardId, threadId: next?.id, title });
   }
 
   return <>
     <div className="jz-comment-context">
-      <button type="button" className="jz-quiet" aria-label="View commented card" disabled={!isCard(shape)} onClick={() => reveal(view.cardId)}>{title}</button>
+      <button type="button" className="jz-quiet" aria-label="View commented card" disabled={!activeCard} onClick={() => reveal(view.cardId)}>{title}</button>
       {selection === 'thread' && thread && <button className="jz-icon" aria-label="Copy thread link" title="Copy thread link" type="button" onClick={() => {
         const url = new URL(location.href);
         url.searchParams.set('board', linkBoardId);
@@ -283,10 +328,10 @@ function Comments({ boardId, linkBoardId, editor, state, view, onComment, reveal
           <strong>{entry.notes[0]?.text}</strong><span>{entry.closed ? 'Resolved' : 'Open'} · {entry.notes.length} {entry.notes.length === 1 ? 'note' : 'notes'}</span>
         </button>)}
       </div>
-      {isCard(shape) && <div className="jz-chat-bottom"><button className="jz-button" type="button" disabled={disabled}
+      {activeCard && <div className="jz-chat-bottom"><button className="jz-button" type="button" disabled={disabled}
         onClick={() => select('new')}>New thread</button></div>}
     </> : <ThreadView key={thread?.id ?? 'new'} boardId={boardId} cardId={view.cardId}
-      thread={thread} activeCard={isCard(shape)} act={act} disabled={disabled} back={() => select('list')}
+      thread={thread} activeCard={activeCard} act={act} disabled={disabled} back={() => select('list')}
       onCreated={(created) => select('thread', created)} />}
   </>;
 }

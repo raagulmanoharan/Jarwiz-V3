@@ -1,0 +1,631 @@
+{
+  "app": "jarwiz",
+  "kind": "backup",
+  "version": 1,
+  "activeBoardId": "jarwiz-project-kanban",
+  "boards": [
+    {
+      "id": "jarwiz-project-kanban",
+      "name": "Jarwiz Project Kanban",
+      "records": [
+        {
+          "gridSize": 10,
+          "name": "Jarwiz Project Kanban",
+          "meta": {},
+          "id": "document:document",
+          "typeName": "document"
+        },
+        {
+          "meta": {},
+          "id": "page:project",
+          "name": "Jarwiz Project Kanban",
+          "index": "a0",
+          "typeName": "page"
+        },
+        {
+          "id": "shape:todo",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "a1Sj4JOV",
+          "x": 0,
+          "y": 0,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "To do",
+            "text": "Drag task cards between columns as their status changes.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:team-pilot",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "a2Bb3aOV",
+          "x": 0,
+          "y": 175,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "JZ-10 · Team pilot",
+            "text": "Two collaborators follow assignments and check the result through review and Apply.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:review",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "a36Fr1VV",
+          "x": 302,
+          "y": 0,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "Review",
+            "text": "Acceptance checks or team feedback are pending.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:manager-behavior",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "a4FQzg1l",
+          "x": 302,
+          "y": 175,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "JZ-08 · Review Manager",
+            "text": "Check live replies for grounding, delegation, and clear decisions.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:blocked",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "a5CH8LBV",
+          "x": 604,
+          "y": 0,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "Blocked",
+            "text": "Resume when the dependency named on the task is available.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:live-evals",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "a6uzfizO",
+          "x": 604,
+          "y": 175,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "JZ-09 · Live prompt evals",
+            "text": "Run the six live scenarios against the Render preview with an OpenAI API key.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:done",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "a73afbmV",
+          "x": 906,
+          "y": 0,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "Done",
+            "text": "Implementation and local checks are complete.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:foundation",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "a8W5vzwl",
+          "x": 906,
+          "y": 175,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "JZ-01–04 · Lean foundation",
+            "text": "Studied Chopin. Kept the desktop canvas, workspaces and boards, right-side chat, two card types, and card comments.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:manager-prompt",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "a9XGnYcV",
+          "x": 906,
+          "y": 350,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "JZ-05 · Manager prompt",
+            "text": "Reused Ask and Compose rules for answers, delegation, and reviewed changes.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:agent-teams",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aA3n3XbV",
+          "x": 906,
+          "y": 525,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "JZ-06 · Agent Teams",
+            "text": "Added Builder, Research, Design, and the Workspace Channel.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:prompt-evals",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aBNScCjV",
+          "x": 906,
+          "y": 700,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "JZ-07 · Add prompt evals",
+            "text": "Added SDK checks to npm test and six live behavior scenarios.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-01",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aCVU6MeG",
+          "x": 906,
+          "y": 875,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-01 · Chopin source integration",
+            "text": "Pinned decision, draft, diagram, wireframe, and change-marker modules build with the existing stack. See packages/chopin/README.md.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-02",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aDXBqCLV",
+          "x": 906,
+          "y": 1050,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-02 · Family projection",
+            "text": "Two browser profiles verified personal comparison state and a shared representative.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-03",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aE9c80UG",
+          "x": 302,
+          "y": 350,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-03 · Provider and coediting adapters",
+            "text": "Tiptap and Yjs coedit. OpenAI SDK tool contracts pass fixtures. Verify with a live API project.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-04",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aFRxUxTl",
+          "x": 906,
+          "y": 1225,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-04 · Content, families, and migration",
+            "text": "Stable canvas anchors and stored revisions retain legacy Text, tables, plain Code, and comments.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-05",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aGIjKPoV",
+          "x": 906,
+          "y": 1400,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-05 · Shared Text authority",
+            "text": "Two people type into one document and see the changes. The restored board retains both contributions.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-06",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aHzTgM2l",
+          "x": 906,
+          "y": 1575,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-06 · Durable tasks and replay",
+            "text": "Task acceptance, cancellation, guarded publication, and SQLite recovery use the board store.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-07",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aIypNEMV",
+          "x": 906,
+          "y": 1750,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-07 · Board context",
+            "text": "Prompt fixtures read a requirement outside the selection and distinguish chosen context.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-08",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aJTc0YZV",
+          "x": 302,
+          "y": 525,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-08 · Manager and specialist prompts",
+            "text": "Writing, Research, Design, and Builder have scoped skills. Behavioral fixture evals pass. Live quality review remains.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-09",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aKGMdKCV",
+          "x": 906,
+          "y": 1925,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-09 · Decisions and follow-up",
+            "text": "Two people see draft choices and the attributed decision. The follow-up executes once.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-10",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aLBvPQwV",
+          "x": 906,
+          "y": 2100,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-10 · Text variations",
+            "text": "Text uses the same family, selection, history, and comment model as other content.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-11",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aM4iv0pV",
+          "x": 906,
+          "y": 2275,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-11 · Reference and asset storage",
+            "text": "Board-scoped assets and document ingestion use the durable SQLite store. A saved reference restores with the board.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-12",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aNGKjt9V",
+          "x": 604,
+          "y": 350,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-12 · Research and citations",
+            "text": "Search tool and citation fixtures pass. A configured key is needed to verify actual provider results.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-13",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aOsKjpVV",
+          "x": 302,
+          "y": 700,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-13 · Diagrams and images",
+            "text": "Chopin visual previews render in the browser. Verify live image generation and visual fidelity with an API key.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-14",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aPAzproG",
+          "x": 906,
+          "y": 2450,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-14 · Interactive prototypes",
+            "text": "Playwright verifies the preview navigation and sample forms in the sandboxed frame.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-15",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aQ49PS6V",
+          "x": 906,
+          "y": 2625,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-15 · Compare variations",
+            "text": "The browser journey covers multiple alternatives, comparison, shared choice, child forks, and an in-place tweak.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-16",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aRyFVkLV",
+          "x": 302,
+          "y": 875,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-16 · Desktop usability",
+            "text": "Passed desktop checks at 1440 × 900 and 1024 × 768. Keyboard comparison worked on a fixture with 100 cards and 20 variations. User review remains.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-17",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aS2IPnrV",
+          "x": 302,
+          "y": 1050,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-17 · Durable hosting",
+            "text": "The live SQLite backup restores board state. Render persistent storage and a domain license need deployment configuration.",
+            "sourcePdfId": ""
+          }
+        },
+        {
+          "id": "shape:ide-18",
+          "typeName": "shape",
+          "type": "doc-card",
+          "parentId": "page:project",
+          "index": "aT8qLGgV",
+          "x": 604,
+          "y": 525,
+          "rotation": 0,
+          "opacity": 1,
+          "isLocked": false,
+          "meta": {},
+          "props": {
+            "w": 282,
+            "h": 155,
+            "title": "IDE-18 · Hosted live validation",
+            "text": "Runtime and prompt fixtures are verified. Run the full hosted journey once the release and provider configuration are available.",
+            "sourcePdfId": ""
+          }
+        }
+      ],
+      "schema": {
+        "schemaVersion": 2,
+        "sequences": {
+          "com.tldraw.store": 5,
+          "com.tldraw.asset": 1,
+          "com.tldraw.camera": 1,
+          "com.tldraw.document": 2,
+          "com.tldraw.instance": 26,
+          "com.tldraw.instance_page_state": 5,
+          "com.tldraw.page": 1,
+          "com.tldraw.instance_presence": 6,
+          "com.tldraw.pointer": 1,
+          "com.tldraw.shape": 4,
+          "com.tldraw.user": 1,
+          "com.tldraw.asset.image": 6,
+          "com.tldraw.asset.video": 5,
+          "com.tldraw.asset.bookmark": 2,
+          "com.tldraw.shape.doc-card": 0,
+          "com.tldraw.shape.code-card": 0
+        }
+      },
+      "localAssets": []
+    }
+  ],
+  "serverAssets": []
+}

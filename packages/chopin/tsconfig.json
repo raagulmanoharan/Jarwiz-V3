@@ -1,0 +1,8 @@
+{
+  "extends": "../shared/tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src", "outDir": "dist", "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx", "allowJs": true, "checkJs": false, "noUncheckedIndexedAccess": false
+  },
+  "include": ["src"]
+}

@@ -6,23 +6,29 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
-import { BoardError, REQUEST_LIMIT } from '@jarwiz/shared';
+import { BoardError, MAX_ASSET_BYTES, REQUEST_LIMIT } from '@jarwiz/shared';
 import { boardReply, demoReplies, replyAvailable, replyInput, teamReplyError, teamTurnTimeout } from './boardReply.js';
 import { chatgptRoutes, chatgptSession, chatgptStatus } from './chatgptAuth.js';
 import { modelProvider, runWithRequestContext, sanitizeRequestKey } from './model.js';
 import { connectOpenAIKey, disconnectOpenAIKey, openaiKeySession, openaiKeyStatus } from './openaiKey.js';
+import { ideaCredentials } from './ideationAgent.js';
 import { attachBoardSync, boardRoutes, consume, verifyOrigin } from './boards.js';
 
 try { process.loadEnvFile(fileURLToPath(new URL('../.env', import.meta.url))); }
 catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+process.env.JARWIZ_ORIGIN ||= process.env.RENDER_EXTERNAL_URL || '';
 
 const app = new Hono();
-app.use('/api/*', bodyLimit({ maxSize: REQUEST_LIMIT, onError: (c) => c.json({ error: 'This request is too large.' }, 413) }));
+const uploadRoute = /^\/api\/boards\/[^/]+\/ideas\/reference$/;
+app.use('/api/*', (c, next) => bodyLimit({ maxSize: uploadRoute.test(c.req.path) ? MAX_ASSET_BYTES + 32768 : REQUEST_LIMIT,
+  onError: (ctx) => ctx.json({ error: 'This request is too large.' }, 413),
+})(c, next));
 app.use('/api/*', async (c, next) => {
   c.header('Cache-Control', 'no-store');
   if (c.req.method === 'POST') {
     verifyOrigin(c.req.header('origin'), c.req.header('host'));
-    if (c.req.header('content-type')?.split(';')[0] !== 'application/json') throw new BoardError(400, 'Expected JSON.');
+    const contentType = c.req.header('content-type')?.split(';')[0];
+    if (contentType !== (uploadRoute.test(c.req.path) ? 'multipart/form-data' : 'application/json')) throw new BoardError(400, 'Unsupported request format.');
   }
   const key = sanitizeRequestKey(c.req.header('x-anthropic-key'));
   const chatgpt = chatgptSession(c);
@@ -37,10 +43,11 @@ app.onError((error, c) => {
 });
 app.get('/api/health', (c) => c.json({ ok: true }));
 app.get('/api/capabilities', (c) => {
-  const provider = modelProvider();
+  const credentials = ideaCredentials();
+  const provider = (credentials?.provider === 'demo' ? undefined : credentials?.provider) ?? modelProvider();
   return c.json({
     mode: provider ? 'api' : demoReplies() ? 'demo' : 'offline',
-    live: Boolean(provider), provider, chatgpt: chatgptStatus(c, chatgptSession(c)), openai: openaiKeyStatus(c),
+    live: Boolean(provider), provider, ideation: true, chatgpt: chatgptStatus(c, chatgptSession(c)), openai: openaiKeyStatus(c),
   });
 });
 chatgptRoutes(app);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite';
 import {
   TldrawEditor, HandTool, SelectTool, ZoomTool, defaultOverlayUtils, useValue,
@@ -42,23 +42,36 @@ type CanvasProps = {
   onMount: (editor: Editor | null) => void;
   readonly: boolean;
   counts: ReadonlyMap<string, number>;
-  openComments: (id: TLShapeId) => void;
+  openComments: CardScope['openComments'];
+  ideas?: CardScope['ideas'];
+  roomId?: string;
+  author?: CardScope['author'];
+  focus?: CardScope['focus'];
+  showVariants?: CardScope['showVariants'];
+  undo?: CardScope['undo'];
+  addReference?: (file: File, point?: { x: number; y: number }) => Promise<void>;
   commit: CardScope['commit'];
 };
 
-function CanvasStatus({ editor, readonly }: { editor: Editor; readonly: boolean }) {
+function CanvasStatus({ editor, readonly, addReference }: { editor: Editor; readonly: boolean; addReference?: (file: File) => void }) {
   const empty = useValue('empty canvas', () => editor.getCurrentPageShapes().length === 0, [editor]);
   return <>
-    <ToolRail editor={editor} readonly={readonly} />
-    {empty && <div className="jz-lean-empty"><h2>Empty board</h2><p>Add a text or code card.</p></div>}
+    <ToolRail editor={editor} readonly={readonly} addReference={addReference} />
+    {empty && <div className="jz-lean-empty"><h2>Empty board</h2><p>Start with a thought or add a reference.</p></div>}
   </>;
 }
 
-export function BoardCanvas({ board, editor, onMount, readonly, counts, openComments, commit, ...storeOptions }:
+export function BoardCanvas({ board, editor, onMount, readonly, counts, openComments, commit, ideas, roomId, author, focus, showVariants, undo, addReference, ...storeOptions }:
   CanvasProps & StoreOptions) {
   const [notice, setNotice] = useState('');
-  const scope = useMemo<CardScope>(() => ({ boardId: board.id, counts, openComments, commit, readonly }),
-    [board.id, counts, openComments, commit, readonly]);
+  const upload = useMemo(() => addReference && ((file: File, point?: { x: number; y: number }) => {
+    setNotice('Adding reference…');
+    void addReference(file, point).then(() => setNotice('')).catch((error) => setNotice(error.message));
+  }), [addReference]);
+  const uploadRef = useRef(upload);
+  uploadRef.current = upload;
+  const scope = useMemo<CardScope>(() => ({ boardId: board.id, counts, openComments, commit, readonly, ideas, room: roomId, author, focus, showVariants, undo }),
+    [board.id, counts, openComments, commit, readonly, ideas, roomId, author, focus, showVariants, undo]);
   useEffect(() => {
     if (!editor) return;
     const instance = editor.getInstanceState();
@@ -101,12 +114,14 @@ export function BoardCanvas({ board, editor, onMount, readonly, counts, openComm
             const text = event.clipboardData?.getData('text/plain');
             event.preventDefault();
             if (current.getIsReadonly()) return;
-            if (text?.trim()) createCard(current, 'doc-card', { title: '', text: text.slice(0, 40_000) });
-            else if (event.clipboardData?.files.length) setNotice('Paste text to add it to the board.');
+            const file = event.clipboardData?.files[0];
+            if (file && uploadRef.current) uploadRef.current(file);
+            else if (text?.trim()) createCard(current, 'doc-card', { title: '', text: text.slice(0, 40_000) });
           }
           function drop(event: DragEvent) {
             event.preventDefault();
-            if (event.dataTransfer?.files.length) setNotice('Paste text to add it to the board.');
+            const file = event.type === 'drop' ? event.dataTransfer?.files[0] : undefined;
+            if (file && !current.getIsReadonly()) uploadRef.current?.(file, current.screenToPage({ x: event.clientX, y: event.clientY }));
           }
           container.addEventListener('keydown', keys);
           container.addEventListener('paste', paste);
@@ -124,7 +139,7 @@ export function BoardCanvas({ board, editor, onMount, readonly, counts, openComm
           };
         }} />
     </CardScopeContext.Provider>
-    {editor && <CanvasStatus editor={editor} readonly={readonly} />}
+    {editor && <CanvasStatus editor={editor} readonly={readonly} addReference={upload} />}
     {notice && <button className="jz-canvas-notice" onClick={() => setNotice('')} role="status">{notice} ×</button>}
   </div>;
 }

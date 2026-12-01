@@ -14,6 +14,7 @@ export function sanitizeRequestKey(header: string | undefined): string | undefin
 export function runWithRequestContext<T>(context: RequestContext, run: () => T): T {
   return requests.run(context, run);
 }
+export function requestModelKey() { return requests.getStore()?.key; }
 export function modelKey() { return requests.getStore()?.key ?? process.env.ANTHROPIC_API_KEY?.trim(); }
 export function hasModelKey() { return Boolean(modelKey()); }
 export function anthropic() { return new Anthropic({ apiKey: modelKey() }); }

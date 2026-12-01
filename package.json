@@ -16,13 +16,15 @@
   ],
   "scripts": {
     "dev": "concurrently -n web,server -c blue,green \"npm run dev --workspace apps/web\" \"npm run dev --workspace apps/server\"",
-    "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build:packages && npm run build -w @jarwiz/server && npm run build -w @jarwiz/web",
+    "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present",
     "start": "npm run start --workspace apps/server",
-    "test": "node --import tsx --test scripts/*.test.mjs",
-    "test:prompt": "node --import tsx --test scripts/manager-prompt.test.mjs",
+    "test": "npm run build:packages && node --import tsx --test scripts/*.test.mjs",
+    "test:prompt": "npm run build:packages && node --import tsx --test scripts/manager-prompt.test.mjs",
     "test:e2e": "node scripts/eval-lean.mjs",
-    "test:migration": "node scripts/eval-lean-migration.mjs"
+    "test:migration": "node scripts/eval-lean-migration.mjs",
+    "build:packages": "npm run build -w @jarwiz/chopin && npm run build -w @jarwiz/shared",
+    "test:ideation": "node scripts/eval-ideation.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.2.0",

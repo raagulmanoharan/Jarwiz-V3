@@ -69,10 +69,10 @@ try {
   assert.equal(archive.boards[0].records.find((record) => record.id === 'shape:doc').props.text, body);
   console.log('PASS legacy sticky, checklist, table and prototype source convert with original bytes recoverable');
   await button('Toggle workspaces').click();
-  await page.locator('input[type=file]').setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{invalid') });
+  await page.getByRole('navigation', { name: 'Workspaces and boards' }).locator('input[type=file]').setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{invalid') });
   await page.getByRole('alert').filter({ hasText: 'That file is not readable as JSON.' }).waitFor();
   await page.getByRole('heading', { name: 'Existing work', exact: true }).waitFor();
-  await page.locator('input[type=file]').setInputFiles({ name: 'legacy.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
+  await page.getByRole('navigation', { name: 'Workspaces and boards' }).locator('input[type=file]').setInputFiles({ name: 'legacy.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
   await page.getByRole('heading', { name: 'Existing work (2)' }).waitFor();
   await button('Fit board').click();
   await region('Table').getByText('A | B', { exact: true }).waitFor();

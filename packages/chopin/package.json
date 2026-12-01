@@ -1,0 +1,30 @@
+{
+  "name": "@jarwiz/chopin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./question": "./dist/question/index.js",
+    "./draft": "./dist/draft/index.js",
+    "./diagrams": "./dist/diagrams/index.js",
+    "./diagram": "./dist/diagrams/diagram.js",
+    "./wireframe": "./dist/diagrams/wireframe/view.js",
+    "./diagram.css": "./src/diagrams/viewer/diagram.css",
+    "./wireframe.css": "./src/diagrams/wireframe/view.css",
+    "./trail": "./dist/trail.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node copy-runtime.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "json-joy": "17.51.0"
+  },
+  "peerDependencies": {
+    "react": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "typescript": "^5.9.2"
+  }
+}

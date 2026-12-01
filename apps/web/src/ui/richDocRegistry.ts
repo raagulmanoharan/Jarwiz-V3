@@ -1,3 +1,5 @@
+import type {} from '@tiptap/extension-task-list';
+import type {} from '@tiptap/extension-table';
 /** The active TipTap instance handles the selected Text card’s formatting commands. */
 import type { Editor as TiptapEditor } from '@tiptap/react';
 

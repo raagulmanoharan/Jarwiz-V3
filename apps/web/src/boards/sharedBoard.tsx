@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSync } from '@tldraw/sync';
 import { computed, createUserId, useValue, type Editor, type TLAssetStore } from 'tldraw';
-import type { ActiveTeamRun, Author, Conversation } from '@jarwiz/shared';
+import type { ActiveTeamRun, Author, Conversation, IdeationView } from '@jarwiz/shared';
 import { BoardCanvas } from './BoardCanvas';
 import { leanShapeUtils } from '../shapes/leanCards';
 import { boardRequest, boardUrl } from '../lib/boardApi';
@@ -14,6 +14,9 @@ export interface SharedBoard {
   busy: boolean;
   assistant: boolean;
   teamRun?: ActiveTeamRun;
+  ideation?: IdeationView;
+  participants?: number;
+  version?: number;
 }
 
 export function useSharedBoard(room: string | undefined) {
@@ -88,7 +91,7 @@ export function SharedCanvas({ room, author, onOnline, ...props }: Omit<React.Co
   useEffect(() => { onOnline(online); return () => onOnline(false); }, [online, onOnline]);
   if (store.status === 'loading') return <div className="jz-board-state" role="status">Connecting to the shared canvas…</div>;
   if (store.status === 'error') return <div className="jz-board-state" role="status"><h2>Shared canvas unavailable</h2><p>{store.error.message}</p></div>;
-  return <BoardCanvas {...props} store={store} readonly={props.readonly || !online} />;
+  return <BoardCanvas {...props} roomId={room} author={author} store={store} readonly={props.readonly || !online} />;
 }
 
 export function Presence({ editor, author }: { editor: Editor; author: Author }) {

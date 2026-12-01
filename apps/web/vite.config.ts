@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
@@ -13,7 +14,15 @@ export default defineConfig({
   // Served at the domain root in dev/preview; the GitHub Pages build passes
   // VITE_BASE=/<repo>/app/ so the embedded demo resolves its assets correctly.
   base: process.env.VITE_BASE ?? '/',
-  plugins: [react()],
+  plugins: [react(), {
+    name: 'chopin-license-notices',
+    generateBundle() {
+      const source = ['LICENSE.md', 'DIAGRAMS-LICENSE'].map((file) =>
+        readFileSync(new URL('../../packages/chopin/' + file, import.meta.url), 'utf8'),
+      ).join('\n');
+      this.emitFile({ type: 'asset', fileName: 'licenses/chopin.txt', source });
+    },
+  }],
   server: { proxy: apiProxy },
   // `vite preview` serves the production build with no HMR — used by the
   // screenshot harness so the page never enters an HMR reload loop.

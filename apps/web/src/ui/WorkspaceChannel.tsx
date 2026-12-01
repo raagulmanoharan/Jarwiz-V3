@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { recentTeamRuns, teamNames, type ActiveTeamRun, type Conversation, type TeamEvent, type TeamRun } from '@jarwiz/shared';
+import { recentTeamRuns, teamNames, type ActiveTeamRun, type Conversation, type IdeationTask, type TeamEvent, type TeamRun } from '@jarwiz/shared';
 import { getBoards, subscribeBoards, type Board } from '../boards/boardStore';
 import { readConversation } from '../boards/conversationStore';
 import { getLocalTeamRun } from '../boards/localTeamRuns';
 import { getDirectory, openBoard, subscribeDirectory, workspaceFor } from '../boards/workspaces';
 import { boardRequest, boardUrl } from '../lib/boardApi';
 
-type BoardRuns = { name: string; runs: TeamRun[] };
+type BoardRuns = { name: string; runs: TeamRun[]; tasks?: IdeationTask[] };
+function runsWithTasks(runs: TeamRun[], tasks: IdeationTask[] = []): TeamRun[] {
+  const ids = new Set(tasks.map((task) => task.promptId));
+  return [...tasks.map(({ promptId, events, request, at, status }): TeamRun => ({ promptId, events, request, at,
+    status: status === 'completed' ? 'completed' : status === 'running' || status === 'queued' ? 'running' : 'failed' })),
+    ...runs.filter((run) => !ids.has(run.promptId))];
+}
 
 const eventLabels: Record<TeamEvent['kind'], string> = {
   planning: 'Planning',
@@ -23,7 +29,7 @@ const runLabels: Record<TeamRun['status'], string> = {
   failed: 'Needs retry',
 };
 
-export function WorkspaceChannel({ board, state, active }: { board: Board; state: Conversation; active?: ActiveTeamRun }) {
+export function WorkspaceChannel({ board, state, active, tasks }: { board: Board; state: Conversation; active?: ActiveTeamRun; tasks?: IdeationTask[] }) {
   const boards = useSyncExternalStore(subscribeBoards, getBoards);
   const directory = useSyncExternalStore(subscribeDirectory, getDirectory);
   const workspace = workspaceFor(board.id, directory);
@@ -53,10 +59,10 @@ export function WorkspaceChannel({ board, state, active }: { board: Board; state
   }, [sources]);
 
   const runs = [
-    ...recentTeamRuns(state, active).map((run) => ({ boardId: board.id, name: board.name, run })),
+    ...runsWithTasks(recentTeamRuns(state, active), tasks).map((run) => ({ boardId: board.id, name: board.name, run })),
     ...sources.flatMap(({ id }) => {
       const other = otherBoards.get(id);
-      return other ? other.runs.map((run) => ({ boardId: id, name: other.name, run })) : [];
+      return other ? runsWithTasks(other.runs, other.tasks).map((run) => ({ boardId: id, name: other.name, run })) : [];
     }),
   ].sort((a, b) => b.run.at.localeCompare(a.run.at)).slice(0, 24);
 

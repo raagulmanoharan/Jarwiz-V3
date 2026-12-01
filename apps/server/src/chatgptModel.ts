@@ -69,8 +69,12 @@ function keyError(code?: string | null, status?: number) {
   return new BoardError(502, 'OpenAI could not finish this response. Try again.');
 }
 
+export function apiOpenAIModel(role: ChatGPTRole | 'writing') {
+  return process.env['JARWIZ_OPENAI_' + role.toUpperCase() + '_MODEL'] || 'gpt-6-luna';
+}
+
 export async function openaiKeyText(key: string, { system, user, role, signal, maxTokens }: ChatGPTTextOptions & { maxTokens: number }) {
-  const model = process.env['JARWIZ_OPENAI_' + role.toUpperCase() + '_MODEL'] || 'gpt-6-luna';
+  const model = apiOpenAIModel(role);
   return responseText(key, { system, user, model, signal, maxTokens }, keyError);
 }
 
